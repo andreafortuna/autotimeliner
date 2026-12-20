@@ -9,65 +9,21 @@
 AutoTimeliner runs multiple Volatility3 plugins against Windows, Linux, and
 macOS memory images, then merges their output into a single, sorted CSV timeline:
 
-### Generic Timeline Plugin
+| Family | Plugins | What they capture |
+|---|---|---|
+| All | `timeliner` | Cross-plugin timestamp events |
+| Windows | `mftscan`, `shellbags` | MFT file entries in memory; folder-access history from registry hives |
+| Windows | `psscan`, `cmdline`, `userassist` | Active, terminated and hidden processes; command lines; execution evidence |
+| Windows | `netscan` | Network connections with creation timestamps |
+| Windows | `malfind`, `svcscan` | Injection and suspicious regions; services and persistence |
+| Windows (opt-in) | `dlllist`, `filescan`, `handles`, `envars` | Loaded DLLs; open files; handles; environment variables |
+| Linux | `linux.pslist`, `linux.bash`, `linux.lsof` | Processes; shell history; open files |
+| macOS | `mac.pslist`, `mac.bash`, `mac.lsof` | Processes; shell history; open files |
 
-| Plugin | What it captures |
-|---|---|
-| `timeliner` | Cross-plugin timestamp events (all OS families when supported) |
-
-### Windows Plugin Set
-
-| Plugin | What it captures |
-|---|---|
-| `timeliner` | Timestamps from processes, registry, handles, etc. |
-| `mftscan` | MFT file entries found in memory |
-| `shellbags` | User folder-access history from registry hives |
-
-### Linux Plugin Set
-
-| Plugin | What it captures |
-|---|---|
-| `linux.pslist` | Process start/exit timeline context |
-| `linux.bash` | Shell command history evidence |
-| `linux.lsof` | Open file evidence from processes |
-
-### macOS Plugin Set
-
-| Plugin | What it captures |
-|---|---|
-| `mac.pslist` | Process start/exit timeline context |
-| `mac.bash` | Shell command history evidence |
-| `mac.lsof` | Open file evidence from processes |
-
-### Windows Process & Execution Analysis
-
-| Plugin | What it captures |
-|---|---|
-| `psscan` | Active, terminated, and hidden processes with timestamps |
-| `cmdline` | Command-line arguments for each process |
-| `userassist` | Program execution evidence from Windows registry |
-
-### Windows Network Analysis
-
-| Plugin | What it captures |
-|---|---|
-| `netscan` | Network connections with creation timestamps |
-
-### Windows Malware Detection
-
-| Plugin | What it captures |
-|---|---|
-| `malfind` | Code injection and suspicious memory regions |
-| `svcscan` | Windows services (useful for persistence detection) |
-
-### Additional Windows Plugins (opt-in)
-
-| Plugin | What it captures |
-|---|---|
-| `dlllist` | DLLs loaded by each process |
-| `filescan` | Files open in memory at acquisition time |
-| `handles` | Open handles (files, registry keys, mutexes) |
-| `envars` | Environment variables for processes |
+Every record states what its timestamp means and how it was obtained.
+Read [Timestamp semantics](docs/timestamp-semantics.md) before drawing
+conclusions from the timeline: anchored records, corroboration,
+implausible timestamps, privacy and troubleshooting are covered there.
 
 ---
 
@@ -112,34 +68,27 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 
 ### Options
 
+Core flags are below; the full reference, including per-plugin skip and
+opt-in switches, is in the [usage guide](docs/usage.md#cli-reference).
+
 | Flag | Description |
 |---|---|
 | `-f`, `--imagefile` | Memory dump file or glob (e.g. `'*.raw'`) |
 | `-t`, `--timeframe` | Filter to `START..END` (dates or ISO 8601 datetimes with offset) |
 | `-o`, `--output` | Output CSV path (default: `<imagefile>-timeline.csv`) |
-| `--os-hint` | Force image OS family (`windows`, `linux`, `mac`; aliases: `win`, `macos`, `darwin`) and skip auto-identification |
-| `--skip-timeliner` | Skip the timeliner plugin |
-| `--skip-mftscan` | Skip the mftscan plugin |
-| `--skip-shellbags` | Skip the shellbags plugin |
-| `--skip-psscan` | Skip process scanning |
-| `--skip-cmdline` | Skip command-line extraction |
-| `--skip-netscan` | Skip network connection scanning |
-| `--skip-userassist` | Skip program execution evidence |
-| `--skip-svcscan` | Skip Windows services scanning |
-| `--skip-malfind` | Skip malware/injection detection |
-| `--with-dlllist` | Enable DLL analysis (slow) |
-| `--with-filescan` | Enable open files scanning (many records) |
-| `--with-handles` | Enable handle scanning (many records) |
-| `--with-envars` | Enable environment variables extraction |
-| `--use-mactime` | Legacy mode: use external `mactime` binary |
+| `--os-hint` | Force image OS family (`windows`, `linux`, `mac`) and skip auto-identification |
 | `--offline` | Never download symbol packs; fail with instructions if missing |
 | `--symbols-dir DIR` | Directory holding Volatility3 symbol packs |
-| `--hash` | Record the image SHA-256 in the run manifest (reads the whole image) |
-| `--no-dedup` | Keep duplicate events from multiple plugins instead of merging them with all sources listed |
-| `--include-untimed` | Merge untimed context records into the timeline (sorted last) instead of a separate `-context.csv` file |
-| `--no-sanitize` | Disable CSV injection sanitization (byte-exact values; spreadsheet formula risk) |
+| `--hash` | Record the image SHA-256 in the run manifest |
+| `--no-dedup` | Keep duplicate events instead of merging with all sources listed |
+| `--include-untimed` | Merge untimed context into the timeline instead of `-context.csv` |
+| `--no-sanitize` | Disable CSV injection sanitization (byte-exact values) |
+| `--use-mactime` | Legacy mode: use external `mactime` binary |
 | `-v`, `--verbose` | Enable debug logging |
 | `--version` | Print version and exit |
+
+Exit codes: `0` success, `2` partial success (some plugins failed, output
+written), `1` failure.
 
 ### Examples
 
@@ -234,6 +183,7 @@ The output CSV has the following columns:
 | `Local Address` / `Foreign Address` | Network endpoints where applicable |
 | `Offset` | Memory offset where applicable |
 | `Anchored To` | Event ID of the process-start event an inferred timestamp was anchored to |
+| `Flags` | Plausibility flags: `implausible-early`, `implausible-future` |
 
 CSV schema v2: the canonical columns above are appended after the original
 nine, so existing positional parsers keep working.
@@ -243,6 +193,23 @@ that a spreadsheet could execute as a formula (leading `=`, `+`, `-`, `@`,
 tab or carriage return, including after spaces) are prefixed with a single
 quote by default. Pass `--no-sanitize` only for pipelines that need
 byte-exact values.
+
+Records without a native timestamp (cmdline, malfind, svcscan, filescan,
+handles, envars, lsof) are anchored to their process creation time when
+available and marked `inferred`; the rest are written to a separate
+`<output>-context.csv` file instead of polluting the timeline with epoch
+1970 timestamps. `--include-untimed` merges them back, sorted last.
+
+Duplicate events reported by several plugins (the timeliner plugin already
+aggregates pslist and registry timestamps that dedicated collectors report
+again) are merged into a single record whose `Sources` column lists every
+plugin that observed it: corroboration is kept, double counting is not.
+`--no-dedup` restores the raw merged output.
+
+Every run also writes a `<output>-manifest.json` provenance record: tool and
+Volatility3 versions, image size (and SHA-256 with `--hash`), how the OS was
+identified, per-plugin status, durations and failures, record counts across
+collection, anchoring and deduplication, timeframe, outputs and exit status.
 
 ---
 
@@ -293,6 +260,14 @@ poetry run pytest
 
 ---
 
+## Documentation
+
+- [Usage guide and CLI reference](docs/usage.md)
+- [Timestamp semantics, triage, privacy, troubleshooting](docs/timestamp-semantics.md)
+- [Migrating from v1 (Volatility2)](docs/migration.md)
+- [Changelog](CHANGELOG.md), including migration notes from 2.0.0
+- [Releasing](RELEASING.md)
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
@@ -301,20 +276,3 @@ MIT — see [LICENSE](LICENSE).
 
 Andrea Fortuna — [andrea@andreafortuna.org](mailto:andrea@andreafortuna.org) — [andreafortuna.org](https://andreafortuna.org)
 
-
-Records without a native timestamp (cmdline, malfind, svcscan, filescan,
-handles, envars, lsof) are anchored to their process creation time when
-available and marked `inferred`; the rest are written to a separate
-`<output>-context.csv` file instead of polluting the timeline with epoch
-1970 timestamps. `--include-untimed` merges them back, sorted last.
-
-Duplicate events reported by several plugins (the timeliner plugin already
-aggregates pslist and registry timestamps that dedicated collectors report
-again) are merged into a single record whose `Sources` column lists every
-plugin that observed it: corroboration is kept, double counting is not.
-`--no-dedup` restores the raw merged output.
-
-Every run also writes a `<output>-manifest.json` provenance record: tool and
-Volatility3 versions, image size (and SHA-256 with `--hash`), how the OS was
-identified, per-plugin status, durations and failures, record counts across
-collection, anchoring and deduplication, timeframe, outputs and exit status.

@@ -117,3 +117,14 @@ autotimeliner -f memory.raw --use-mactime -t 2023-10-17..2023-10-21
 
 This writes a temporary body file and calls `mactime`, producing output
 identical to v1. Requires SleuthKit's `mactime` to be on your `PATH`.
+
+
+## Migrating from 2.0.0 to 2.1.0
+
+See the [changelog](../CHANGELOG.md) for the full list. In short: CSV
+schema v2 appends canonical columns after the original nine, epoch-1970
+records became anchored (`inferred`) or moved to `-context.csv`,
+duplicates merge with corroboration in `Sources`, exit code `2` means
+partial success, and every run writes a `-manifest.json` provenance
+record. Timestamp meaning and quality are documented in
+[timestamp-semantics.md](timestamp-semantics.md).

@@ -42,6 +42,9 @@ what its timestamp means, where it came from, and what else observed it.
   collection; implausible timestamps flagged (`implausible-early` /
   `implausible-future`) in a `Flags` column and counted in the manifest,
   never dropped (#21).
+- Documentation: timestamp semantics per source, triage workflow,
+  privacy/network behaviour and troubleshooting; README plugin tables
+  deduplicated (#24).
 - CI on Python 3.9-3.13, PyPI release workflow with trusted publishing,
   synthetic-row tests for all 19 collectors (#23).
 

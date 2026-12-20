@@ -60,7 +60,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 
 | Flag | Description |
 |---|---|
-| `-t`, `--timeframe` | Restrict output to `YYYY-MM-DD..YYYY-MM-DD` |
+| `-t`, `--timeframe` | Restrict output to `START..END` (dates or ISO 8601 datetimes with offset) |
 | `-o`, `--output` | CSV output path (default: `<imagefile>-timeline.csv`) |
 | `--os-hint` | Force OS family (`windows`, `linux`, `mac`; aliases: `win`, `macos`, `darwin`) and skip auto-identification |
 
@@ -310,3 +310,18 @@ Prepare a station by running once with network access, or copy a prepared
 symbols directory and point `--symbols-dir` at it. Downloaded archives are
 extracted with path-traversal and symlink checks, and their SHA-256 and
 size are recorded in the symbol state and the run manifest.
+
+
+## Timeframes and Implausible Timestamps
+
+`-t START..END` accepts dates (`2023-06-01..2023-06-02`, whole UTC days,
+legacy behaviour) and ISO 8601 datetimes with offsets
+(`2023-06-01T08:00:00+02:00..2023-06-01T18:00:00+02:00`), converted to
+UTC. A naive datetime is read as UTC; a datetime end bound is the exact
+instant. Invalid timeframes fail before collection starts. The same
+filtering applies to legacy mactime output, applied in Python.
+
+Timestamps before 1980 or more than a day in the future are flagged
+`implausible-early` / `implausible-future` in the `Flags` column and
+counted in the run manifest. They are kept, not dropped: zeroed
+structures and timestomping are evidence, and the analyst decides.

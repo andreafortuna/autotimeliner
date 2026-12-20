@@ -76,7 +76,8 @@ class TimelineRecord:
     local_addr: str = ""
     foreign_addr: str = ""
     offset: str = ""
-    anchored_to: str = ""        # event_id of the anchoring event, if inferred
+    anchored_to: str = ""
+    flags: list[str] = field(default_factory=list)        # event_id of the anchoring event, if inferred
     sources: list[str] = field(default_factory=list)
     raw: dict[str, str] = field(default_factory=dict)
 
@@ -1182,6 +1183,43 @@ def deduplicate_records(
 
 
 # ---------------------------------------------------------------------------
+# Timestamp plausibility
+# ---------------------------------------------------------------------------
+
+# Memory images routinely contain timestamps that cannot be real event
+# times: zeroed or uninitialised structures, timestomping, clock skew.
+# They are flagged, never dropped: the analyst decides.
+_PLAUSIBLE_EARLIEST = datetime(1980, 1, 1, tzinfo=timezone.utc)
+
+
+def flag_timestamp_plausibility(
+    records: list[TimelineRecord], now: Optional[datetime] = None
+) -> int:
+    """Flag implausible native/inferred timestamps in place.
+
+    ``implausible-early`` before 1980, ``implausible-future`` more than a
+    day ahead of the analysis time. Untimed context records are skipped:
+    their placeholder timestamp means nothing. Returns the flagged count.
+    """
+    from datetime import timedelta
+
+    horizon = (now or datetime.now(timezone.utc)) + timedelta(days=1)
+    flagged = 0
+    for rec in records:
+        if rec.timestamp_quality == "none":
+            continue
+        flag = None
+        if rec.timestamp < _PLAUSIBLE_EARLIEST:
+            flag = "implausible-early"
+        elif rec.timestamp > horizon:
+            flag = "implausible-future"
+        if flag and flag not in rec.flags:
+            rec.flags.append(flag)
+            flagged += 1
+    return flagged
+
+
+# ---------------------------------------------------------------------------
 # Main facade
 # ---------------------------------------------------------------------------
 
@@ -1312,12 +1350,18 @@ def create_timeline(
     # Untimed records sort last: they are context, not timeline events.
     records.sort(key=lambda r: (r.timestamp_quality == "none", r.timestamp))
 
+    flagged = flag_timestamp_plausibility(records)
+    if flagged:
+        log.warning(
+            "%d records carry implausible timestamps (flagged, kept)", flagged
+        )
     if stats is not None:
         stats.update({
             "phases": phase_stats,
             "collected": collected,
             "anchored": anchored,
             "duplicates_merged": merged,
+            "flagged_implausible": flagged,
             "final": len(records),
         })
     log.info("=" * 70)

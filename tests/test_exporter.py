@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from autotimeliner import exporter
 from autotimeliner.exporter import (
     parse_timeframe,
     export_csv,
@@ -54,7 +55,7 @@ class TestParseTimeframe:
             parse_timeframe("2023-01-01 2023-12-31")
 
     def test_reversed_range_raises(self):
-        with pytest.raises(ValueError, match="end date must be"):
+        with pytest.raises(ValueError, match="end must be"):
             parse_timeframe("2023-12-31..2023-01-01")
 
 
@@ -169,3 +170,38 @@ class TestCanonicalColumns:
             "Timestamp (UTC)", "Source", "Description", "Detail",
             "Inode", "UID", "GID", "Size", "Mode",
         ]
+
+
+
+class TestTimeframeDatetimes:
+    def test_datetime_bounds_with_offset_converted_to_utc(self):
+        start, end = exporter.parse_timeframe(
+            "2023-06-01T08:00:00+02:00..2023-06-01T18:00:00+02:00"
+        )
+        assert start == datetime(2023, 6, 1, 6, 0, tzinfo=timezone.utc)
+        assert end == datetime(2023, 6, 1, 16, 0, tzinfo=timezone.utc)
+
+    def test_z_suffix_and_naive_datetime(self):
+        start, end = exporter.parse_timeframe(
+            "2023-06-01T08:00:00Z..2023-06-01 18:00:00"
+        )
+        assert start == datetime(2023, 6, 1, 8, 0, tzinfo=timezone.utc)
+        assert end == datetime(2023, 6, 1, 18, 0, tzinfo=timezone.utc)
+
+    def test_mixed_date_and_datetime_bounds(self):
+        start, end = exporter.parse_timeframe(
+            "2023-06-01..2023-06-01T12:00:00+00:00"
+        )
+        assert start == datetime(2023, 6, 1, 0, 0, tzinfo=timezone.utc)
+        assert end == datetime(2023, 6, 1, 12, 0, tzinfo=timezone.utc)
+
+    def test_date_end_is_whole_day_inclusive(self):
+        _, end = exporter.parse_timeframe("2023-06-01..2023-06-01")
+        assert end > datetime(2023, 6, 1, 23, 59, 59, tzinfo=timezone.utc)
+
+    def test_invalid_bounds_raise(self):
+        import pytest as _pytest
+        with _pytest.raises(ValueError):
+            exporter.parse_timeframe("tomorrow..2023-06-01")
+        with _pytest.raises(ValueError):
+            exporter.parse_timeframe("2023-06-01")

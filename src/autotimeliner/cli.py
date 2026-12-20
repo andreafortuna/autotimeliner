@@ -130,6 +130,10 @@ def _setup_logging(verbose: bool) -> None:
     # Volatility may emit YARA availability messages even when YARA-based
     # plugins are not used by AutoTimeliner.
     logging.getLogger("volatility3.plugins.yarascan").setLevel(logging.ERROR)
+    if not verbose:
+        # Volatility3 automagic chatter drowns the run summary; warnings
+        # and errors still surface, -v restores everything.
+        logging.getLogger("volatility3").setLevel(logging.WARNING)
 
 
 def _bold(text: str) -> str:
@@ -172,7 +176,6 @@ def process_image(
     use_mactime: bool,
     skip_timeliner: bool,
     skip_mftscan: bool,
-    skip_shellbags: bool,
     skip_psscan: bool,
     skip_cmdline: bool,
     skip_netscan: bool,
@@ -248,7 +251,6 @@ def process_image(
     effective_os_family = _normalize_os_family(os_family)
 
     effective_skip_mftscan = skip_mftscan
-    effective_skip_shellbags = skip_shellbags
     effective_skip_psscan = skip_psscan
     effective_skip_cmdline = skip_cmdline
     effective_skip_netscan = skip_netscan
@@ -272,7 +274,6 @@ def process_image(
     elif effective_os_family == "linux":
         # Disable Windows-only plugin set and enable Linux-specific collectors.
         effective_skip_mftscan = True
-        effective_skip_shellbags = True
         effective_skip_psscan = True
         effective_skip_cmdline = True
         effective_skip_netscan = True
@@ -291,7 +292,6 @@ def process_image(
     elif effective_os_family == "mac":
         # Disable Windows-only plugin set and enable macOS-specific collectors.
         effective_skip_mftscan = True
-        effective_skip_shellbags = True
         effective_skip_psscan = True
         effective_skip_cmdline = True
         effective_skip_netscan = True
@@ -310,7 +310,6 @@ def process_image(
     else:
         # Unknown images fall back to generic timeline extraction.
         effective_skip_mftscan = True
-        effective_skip_shellbags = True
         effective_skip_psscan = True
         effective_skip_cmdline = True
         effective_skip_netscan = True
@@ -347,8 +346,6 @@ def process_image(
     if effective_os_family == "windows":
         if not effective_skip_mftscan:
             planned_plugins.append("windows.mftscan.MFTScan")
-        if not effective_skip_shellbags:
-            planned_plugins.append("windows.shellbags.ShellBags")
         if not effective_skip_psscan:
             planned_plugins.append("windows.psscan.PsScan")
         if not effective_skip_cmdline:
@@ -401,7 +398,6 @@ def process_image(
         os_family=effective_os_family,
         run_timeliner=not skip_timeliner,
         run_mftscan=not effective_skip_mftscan,
-        run_shellbags=not effective_skip_shellbags,
         run_psscan=not effective_skip_psscan,
         run_cmdline=not effective_skip_cmdline,
         run_netscan=not effective_skip_netscan,
@@ -591,11 +587,6 @@ def main() -> None:
         help="Skip the mftscan (mftparser) plugin",
     )
     parser.add_argument(
-        "--skip-shellbags",
-        action="store_true",
-        help="Skip the shellbags plugin",
-    )
-    parser.add_argument(
         "--skip-psscan",
         action="store_true",
         help="Skip the psscan plugin (process scanning)",
@@ -729,7 +720,6 @@ def main() -> None:
                 use_mactime=args.use_mactime,
                 skip_timeliner=args.skip_timeliner,
                 skip_mftscan=args.skip_mftscan,
-                skip_shellbags=args.skip_shellbags,
                 skip_psscan=args.skip_psscan,
                 skip_cmdline=args.skip_cmdline,
                 skip_netscan=args.skip_netscan,

@@ -9,10 +9,16 @@
 AutoTimeliner runs multiple Volatility3 plugins against Windows, Linux, and
 macOS memory images, then merges their output into a single, sorted CSV timeline:
 
+![AutoTimeliner demo run on a public Windows XP image](docs/assets/autotimeliner-demo.gif)
+
+Demo: documented run on the Volatility Foundation's public Windows XP
+test image, sped up 8x. Details and counts in
+[docs/sample-run.md](docs/sample-run.md).
+
 | Family | Plugins | What they capture |
 |---|---|---|
 | All | `timeliner` | Cross-plugin timestamp events |
-| Windows | `mftscan`, `shellbags` | MFT file entries in memory; folder-access history from registry hives |
+| Windows | `mftscan` | MFT file entries in memory |
 | Windows | `psscan`, `cmdline`, `userassist` | Active, terminated and hidden processes; command lines; execution evidence |
 | Windows | `netscan` | Network connections with creation timestamps |
 | Windows | `malfind`, `svcscan` | Injection and suspicious regions; services and persistence |
@@ -128,7 +134,7 @@ Use macOS alias values for convenience:
 autotimeliner -f MacbookCapture.mem --os-hint darwin
 ```
 
-Run only timeliner and shellbags (skip MFT scan):
+Skip the MFT scan:
 
 ```bash
 autotimeliner -f TargetServer.raw --skip-mftscan
@@ -143,7 +149,7 @@ autotimeliner -f TargetServer.raw --with-dlllist --with-filescan --with-handles 
 Quick malware-focused scan:
 
 ```bash
-autotimeliner -f TargetServer.raw --skip-timeliner --skip-mftscan --skip-shellbags
+autotimeliner -f TargetServer.raw --skip-timeliner --skip-mftscan
 ```
 
 Linux-focused timeline collection (auto-enables linux plugins):

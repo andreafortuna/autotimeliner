@@ -8,7 +8,6 @@ Volatility2 → Volatility3 plugin mapping
 -----------------------------------------
 timeliner      → volatility3.plugins.timeliner.Timeliner
 mftparser      → volatility3.plugins.windows.mftscan.MFTScan
-shellbags      → volatility3.plugins.windows.shellbags.ShellBags
 
 Each `collect_*` function returns a list of TimelineRecord namedtuples with
 the fields expected by exporter.py.
@@ -58,7 +57,7 @@ class TimelineRecord:
     """
 
     timestamp: datetime          # always UTC
-    source: str                  # e.g. "timeliner", "mftscan", "shellbags"
+    source: str                  # e.g. "timeliner", "mftscan", "psscan"
     description: str             # human-readable description of the event
     detail: str = ""             # optional extra detail (file path, size, …)
     inode: str = "0"
@@ -255,54 +254,6 @@ def collect_mftscan(image_path: str | Path) -> list[TimelineRecord]:
             ))
 
     log.log(SUCCESS_LEVEL, "MFT scan complete: %d records collected", len(records))
-    return records
-
-
-def collect_shellbags(image_path: str | Path) -> list[TimelineRecord]:
-    """Run the Vol3 ShellBags plugin and return normalised records.
-
-    ShellBags (windows.shellbags.ShellBags) parses user registry hives for
-    folder-access timestamps — equivalent to the old `shellbags --output=body`.
-    """
-    try:
-        _Plugin = get_plugin_class("windows.shellbags.ShellBags")
-        if _Plugin is None:
-            raise ImportError("windows.shellbags.ShellBags not in plugin registry")
-    except (ImportError, Exception) as exc:
-        log.warning("windows.shellbags plugin not available — skipping (%s)", exc)
-        return []
-
-    log.info("Running shellbags plugin…")
-    rows = run_plugin(image_path, _Plugin, progress_callback=_progress("shellbags"))
-
-    records: list[TimelineRecord] = []
-    for row in rows:
-        # ShellBags columns: Last Write Time, Hive Offset, User, Item Type,
-        #                     Last Accessed, Modified Date, Shell Type, Path
-        path = str(row.get("Path", ""))
-        user = str(row.get("User", ""))
-
-        ts_types = {
-            "Last Write Time": "last_write",
-            "Last Accessed": "accessed",
-            "Modified Date": "modified",
-        }
-        for ts_col, ts_type in ts_types.items():
-            ts = _to_utc(row.get(ts_col))
-            if ts is None:
-                continue
-            records.append(TimelineRecord(
-                timestamp=ts,
-                source="shellbags",
-                description=path,
-                detail=f"user={user} | {ts_col}",
-                timestamp_type=ts_type,
-                path=path,
-                user=user,
-                raw=_raw(row),
-            ))
-
-    log.log(SUCCESS_LEVEL, "ShellBags scan complete: %d records collected", len(records))
     return records
 
 
@@ -1228,7 +1179,6 @@ def create_timeline(
     os_family: str = "windows",
     run_timeliner: bool = True,
     run_mftscan: bool = True,
-    run_shellbags: bool = True,
     run_psscan: bool = True,
     run_cmdline: bool = True,
     run_netscan: bool = True,
@@ -1270,7 +1220,6 @@ def create_timeline(
     if family == "windows":
         windows_plan = [
             ("MFT Scanning", run_mftscan, collect_mftscan),
-            ("ShellBags Scanning", run_shellbags, collect_shellbags),
             ("Process Scanning (PsScan)", run_psscan, collect_psscan),
             ("Command Line Extraction", run_cmdline, collect_cmdline),
             ("Network Scanning", run_netscan, collect_netscan),
@@ -1318,13 +1267,16 @@ def create_timeline(
             phase_records = collector(image_path)
         except Exception as exc:  # noqa: BLE001 - isolate plugin failures
             log.error("Phase %s failed, continuing with remaining plugins: %s", label, exc)
+            # Some Volatility3 exceptions carry an empty message; the
+            # manifest must still say what failed.
+            error = str(exc) or type(exc).__name__
             if failures is not None:
-                failures.append((label, str(exc)))
-            scan_phases.append(f"{label}: FAILED ({exc})")
+                failures.append((label, error))
+            scan_phases.append(f"{label}: FAILED ({error})")
             phase_stats.append({
                 "label": label, "status": "failed", "records": 0,
                 "duration_seconds": round(time.monotonic() - started, 3),
-                "error": str(exc),
+                "error": error,
             })
             continue
         records.extend(phase_records)

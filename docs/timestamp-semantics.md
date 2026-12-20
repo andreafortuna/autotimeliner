@@ -13,7 +13,6 @@ instant; `Timestamp Quality` says how the instant was obtained.
 |---|---|---|
 | `timeliner/*` | `created` / `modified` / `accessed` / `changed` | MACB-style times reported by the underlying Volatility3 plugin for that object |
 | `mftscan` | MACB types | File times from the MFT entry found in memory. `created` is file creation, not first execution |
-| `shellbags` | `last_write` / `accessed` / `modified` | Registry shellbag times: folder interaction evidence, not proof a file inside was opened |
 | `psscan`, `linux.pslist`, `mac.pslist` | `started` / `exited` | Process creation and exit. `psscan` also finds terminated and hidden processes |
 | `netscan` | `connected` | Connection object creation time. It is not a packet capture: no duration, no bytes, no proof of successful transfer |
 | `userassist` | `executed` | Last execution recorded by UserAssist, with run count in `Detail` |

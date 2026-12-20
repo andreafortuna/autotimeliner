@@ -70,7 +70,6 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 |---|---|
 | `--skip-timeliner` | Do not run the timeliner plugin |
 | `--skip-mftscan` | Do not run the mftscan plugin |
-| `--skip-shellbags` | Do not run the shellbags plugin |
 | `--skip-psscan` | Do not run process scanning |
 | `--skip-cmdline` | Do not extract command-line arguments |
 | `--skip-netscan` | Do not scan network connections |
@@ -78,7 +77,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | `--skip-svcscan` | Do not scan Windows services |
 | `--skip-malfind` | Do not run malware/injection detection |
 
-> `--skip-mftscan`, `--skip-shellbags`, `--skip-psscan`, `--skip-cmdline`,
+> `--skip-mftscan`, `--skip-psscan`, `--skip-cmdline`,
 > `--skip-netscan`, `--skip-userassist`, `--skip-svcscan`, and
 > `--skip-malfind` are meaningful for Windows images.
 
@@ -172,12 +171,6 @@ distinguishable from "never ran".
 Exit codes: `0` success, `2` partial success (some plugins or images failed
 but output was written), `1` failure (no output).
 
-### Only MFT and timeliner (skip shellbags)
-
-```bash
-autotimeliner -f /evidence/memory.raw --skip-shellbags
-```
-
 ### Full forensic scan (all plugins)
 
 ```bash
@@ -189,13 +182,13 @@ autotimeliner -f /evidence/memory.raw --with-dlllist --with-filescan --with-hand
 Run only process, network, and malware detection plugins:
 
 ```bash
-autotimeliner -f /evidence/memory.raw --skip-timeliner --skip-mftscan --skip-shellbags
+autotimeliner -f /evidence/memory.raw --skip-timeliner --skip-mftscan
 ```
 
 ### Network-focused investigation
 
 ```bash
-autotimeliner -f /evidence/memory.raw --skip-mftscan --skip-shellbags
+autotimeliner -f /evidence/memory.raw --skip-mftscan
 ```
 
 ### Verbose debug output
@@ -225,7 +218,7 @@ The CSV file contains these columns:
 | Column | Description |
 |---|---|
 | `Timestamp (UTC)` | ISO 8601 timestamp, always UTC |
-| `Source` | Plugin that produced the record (e.g. `timeliner/pslist`, `mftscan`, `shellbags`, `psscan`, `netscan`, `malfind`) |
+| `Source` | Plugin that produced the record (e.g. `timeliner/pslist`, `mftscan`, `psscan`, `netscan`, `malfind`) |
 | `Description` | File path, process name, registry key, network connection, or folder path |
 | `Detail` | Timestamp type, PID, network addresses, or extra context |
 | `Inode` | MFT record number (from mftscan; `0` for other sources) |
@@ -251,7 +244,7 @@ columns, so existing positional parsers keep working.
 ```csv
 Timestamp (UTC),Source,Description,Detail,Inode,UID,GID,Size,Mode
 2023-10-18T09:14:22+00:00,mftscan,\Windows\System32\cmd.exe,Created Date | type=FILE,123456,0,0,368640,----------
-2023-10-18T09:14:23+00:00,shellbags,C:\Users\victim\Desktop,user=victim | Last Write Time,0,0,0,0,----------
+2023-10-18T09:14:23+00:00,userassist,C:\Users\victim\Desktop.exe,last execution,0,0,0,0,----------
 2023-10-18T09:14:25+00:00,timeliner/pslist,cmd.exe (PID 1234),Created Date: 2023-10-18T09:14:25+00:00,0,0,0,0,----------
 2023-10-18T09:14:26+00:00,psscan,Process Created: powershell.exe,PID=5678 PPID=1234 Offset=0x1a2b3c4d,0,0,0,0,----------
 2023-10-18T09:14:30+00:00,netscan,Network TCP ESTABLISHED: 192.168.1.100:49876 → 185.123.45.67:443,PID=5678 Owner=powershell.exe,0,0,0,0,----------

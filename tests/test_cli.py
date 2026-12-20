@@ -64,7 +64,6 @@ class TestProcessImageOsAwareSelection:
             use_mactime=False,
             skip_timeliner=False,
             skip_mftscan=False,
-            skip_shellbags=False,
             skip_psscan=False,
             skip_cmdline=False,
             skip_netscan=False,
@@ -80,7 +79,6 @@ class TestProcessImageOsAwareSelection:
         assert captured["os_family"] == "linux"
         assert captured["run_timeliner"] is True
         assert captured["run_mftscan"] is False
-        assert captured["run_shellbags"] is False
         assert captured["run_psscan"] is False
         assert captured["run_cmdline"] is False
         assert captured["run_netscan"] is False
@@ -118,7 +116,6 @@ class TestProcessImageOsAwareSelection:
             use_mactime=False,
             skip_timeliner=False,
             skip_mftscan=False,
-            skip_shellbags=False,
             skip_psscan=False,
             skip_cmdline=False,
             skip_netscan=False,
@@ -162,7 +159,6 @@ class TestProcessImageOsAwareSelection:
             use_mactime=False,
             skip_timeliner=False,
             skip_mftscan=False,
-            skip_shellbags=False,
             skip_psscan=False,
             skip_cmdline=False,
             skip_netscan=False,
@@ -209,7 +205,6 @@ def _process_kwargs(tmp_path, **overrides):
         use_mactime=False,
         skip_timeliner=False,
         skip_mftscan=False,
-        skip_shellbags=True,
         skip_psscan=True,
         skip_cmdline=True,
         skip_netscan=True,

@@ -58,6 +58,24 @@ what its timestamp means, where it came from, and what else observed it.
   default (OWASP guidance); `--no-sanitize` restores byte-exact values
   (#22).
 
+### Removed
+
+- ShellBags collector and `--skip-shellbags`: `windows.shellbags` is not
+  part of Volatility3 core (absent in 2.28.2, verified on the documented
+  sample run), so the phase could only ever report zero records. A
+  permanently empty phase in the manifest is worse than no phase: it
+  reads as "checked, nothing found". Folder-interaction evidence belongs
+  to dedicated registry tooling on the hives. Scripts passing
+  `--skip-shellbags` must drop the flag.
+
+### Fixed
+
+- `yara-python` is now a declared dependency: without it the
+  `windows.mftscan` plugin silently never loads.
+- Plugin failures with an empty exception message are recorded by
+  exception type in the manifest instead of as an empty string.
+- Volatility3 automagic logging is quieted to warnings unless `-v`.
+
 ### Migration from 2.0.0
 
 - Parsers reading the first nine CSV columns positionally are unaffected.

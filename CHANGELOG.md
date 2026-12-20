@@ -1,0 +1,70 @@
+# Changelog
+
+All notable changes to AutoTimeliner are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+semantic versioning.
+
+## [2.1.0] - Unreleased
+
+The "Trust" release: forensic output quality and run reproducibility. The
+extraction stays deterministic; what changes is that every record now says
+what its timestamp means, where it came from, and what else observed it.
+
+### Added
+
+- Canonical event model: deterministic `event_id` (source-independent, so
+  the same fact from two plugins shares an identity), `timestamp_type`,
+  `timestamp_quality` (`native` / `inferred` / `none`), structured entity
+  fields (PID, PPID, process, path, user, addresses, offset), `sources`
+  corroboration list and the raw plugin row kept in the model (#15).
+- CSV schema v2: canonical columns appended after the original nine, so
+  positional parsers keep working. New columns: Event ID, Timestamp Type,
+  Timestamp Quality, Sources, PID, PPID, Process, Path, User, Local
+  Address, Foreign Address, Offset, Anchored To.
+- Untimed records (cmdline, malfind, handles, envars, lsof, svcscan,
+  filescan) are anchored to their process start time when a process-start
+  record matches, marked `inferred` with the anchoring event id. PID reuse
+  is handled conservatively. Records that cannot be anchored go to a
+  separate `-context.csv` instead of polluting the timeline at epoch 1970;
+  `--include-untimed` merges them back, sorted last (#16).
+- Deduplication across the timeliner plugin and dedicated collectors, with
+  corroboration preserved in `Sources`; `--no-dedup` restores raw output
+  (#17).
+- Run manifest `<output>-manifest.json` (schema v1) on success, partial
+  success and failure: versions, image size and optional SHA-256
+  (`--hash`), OS identification method, per-plugin status/durations/
+  failures, record counts, outputs, command line, exit status (#18).
+- `--offline` mode (never downloads symbol packs, fails with preparation
+  instructions), `--symbols-dir`, targeted per-family symbol downloads,
+  archive extraction with path-traversal and symlink checks, archive
+  SHA-256 recorded in symbol state (#20).
+- CI on Python 3.9-3.13, PyPI release workflow with trusted publishing,
+  synthetic-row tests for all 19 collectors (#23).
+
+### Changed
+
+- Plugin failures are isolated: one failing plugin no longer kills the run.
+  Exit codes are `0` success, `2` partial success, `1` failure. Batch runs
+  continue past a failed image and never overwrite outputs; zero-record
+  runs write a header-only CSV (#19).
+- CSV cells that could execute as spreadsheet formulas are sanitised by
+  default (OWASP guidance); `--no-sanitize` restores byte-exact values
+  (#22).
+
+### Migration from 2.0.0
+
+- Parsers reading the first nine CSV columns positionally are unaffected.
+  Parsers asserting an exact column count must allow the appended v2
+  columns.
+- Records previously emitted at `1970-01-01` now appear either anchored at
+  process start (`inferred`) or in `-context.csv`. Anything filtering on
+  epoch timestamps should switch to `Timestamp Quality`.
+- Duplicate rows from timeliner plus dedicated collectors now appear once
+  with multiple `Sources`; use `--no-dedup` for the old behaviour.
+- Exit code `2` is new: scripts treating any non-zero as total failure
+  should distinguish partial success.
+
+## [2.0.0]
+
+- Volatility3-based extraction for Windows, Linux and macOS memory images
+  with automatic OS identification, CSV and legacy mactime output.

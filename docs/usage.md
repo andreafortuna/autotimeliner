@@ -99,6 +99,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | Flag | Description |
 |---|---|
 | `--use-mactime` | Legacy mode: write body files and call `mactime` (requires SleuthKit) |
+| `--hash` | Record the image SHA-256 in the run manifest (reads the whole image) |
 | `--no-dedup` | Keep duplicate events from multiple plugins instead of merging them with all sources listed |
 | `--include-untimed` | Merge untimed context records into the timeline (sorted last) instead of a separate `-context.csv` file |
 | `--no-sanitize` | Disable CSV injection sanitization (byte-exact values; spreadsheet formula risk) |
@@ -282,3 +283,16 @@ poetry run pytest
 # or with coverage:
 poetry run pytest --cov=autotimeliner
 ```
+
+
+## Run Manifest
+
+Every run writes `<output>-manifest.json` (schema version 1) next to the
+timeline, on success, partial success and failure after collection. It
+records tool/Volatility3/Python versions, image path, size and optional
+SHA-256 (`--hash`), OS family, profile hint and how identification happened
+(`os-hint` or the probe plugin), planned plugins with per-phase status,
+record counts and durations, failures, collected/anchored/deduplicated/final
+counts, timeframe, timeline and context counts, output files, command line,
+UTC start/end times and exit status. Symbol directory and state are included
+when present.

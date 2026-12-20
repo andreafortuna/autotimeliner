@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1208,6 +1209,7 @@ def create_timeline(
     run_mac_lsof: bool = True,
     failures: Optional[list[tuple[str, str]]] = None,
     dedup: bool = True,
+    stats: Optional[dict] = None,
 ) -> list[TimelineRecord]:
     """Collect and merge timeline records from all selected plugins.
 
@@ -1270,8 +1272,10 @@ def create_timeline(
     log.info("=" * 70)
 
     scan_phases: list[str] = []
+    phase_stats: list[dict] = []
     for phase, (label, collector) in enumerate(plan, start=1):
         log.info("Phase %d/%d: %s", phase, total_phases, label)
+        started = time.monotonic()
         try:
             phase_records = collector(image_path)
         except Exception as exc:  # noqa: BLE001 - isolate plugin failures
@@ -1279,15 +1283,26 @@ def create_timeline(
             if failures is not None:
                 failures.append((label, str(exc)))
             scan_phases.append(f"{label}: FAILED ({exc})")
+            phase_stats.append({
+                "label": label, "status": "failed", "records": 0,
+                "duration_seconds": round(time.monotonic() - started, 3),
+                "error": str(exc),
+            })
             continue
         records.extend(phase_records)
         scan_phases.append(f"{label}: {len(phase_records)} records")
+        phase_stats.append({
+            "label": label, "status": "ok", "records": len(phase_records),
+            "duration_seconds": round(time.monotonic() - started, 3),
+            "error": None,
+        })
 
+    collected = len(records)
     anchored = anchor_untimed_records(records)
     if anchored:
         log.info("Anchored %d untimed records to process start times", anchored)
+    merged = 0
     if dedup:
-        collected = len(records)
         records, merged = deduplicate_records(records)
         if merged:
             log.info(
@@ -1297,6 +1312,14 @@ def create_timeline(
     # Untimed records sort last: they are context, not timeline events.
     records.sort(key=lambda r: (r.timestamp_quality == "none", r.timestamp))
 
+    if stats is not None:
+        stats.update({
+            "phases": phase_stats,
+            "collected": collected,
+            "anchored": anchored,
+            "duplicates_merged": merged,
+            "final": len(records),
+        })
     log.info("=" * 70)
     log.info("Scan Summary:")
     for phase_summary in scan_phases:

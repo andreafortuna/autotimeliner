@@ -114,6 +114,7 @@ def build_manifest(
             "collected": stats.get("collected"),
             "anchored": stats.get("anchored"),
             "duplicates_merged": stats.get("duplicates_merged"),
+            "flagged_implausible": stats.get("flagged_implausible"),
             "final": stats.get("final"),
             "timeline": timeline_records,
             "context": context_records,

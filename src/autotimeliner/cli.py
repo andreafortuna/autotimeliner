@@ -21,7 +21,7 @@ from typing import Optional
 
 from autotimeliner import __version__
 from autotimeliner.timeliner import create_timeline
-from autotimeliner.exporter import export_csv, export_mactime
+from autotimeliner.exporter import export_csv, export_mactime, parse_timeframe
 from autotimeliner.manifest import build_manifest, sha256_file, write_manifest
 from autotimeliner.vol3_runner import (
     _read_symbol_state,
@@ -194,6 +194,8 @@ def process_image(
     """Process one image. Returns 0 on success, 2 on partial success
     (some plugins failed but output was written), 1 on failure."""
     log = logging.getLogger(__name__)
+    if timeframe:
+        parse_timeframe(timeframe)  # fail fast, before any collection
     started_at = datetime.now(timezone.utc)
     # Targeted symbol packs: with an OS hint only that family is needed;
     # without one, probing may need any of them.
@@ -550,7 +552,9 @@ def main() -> None:
         "-t", "--timeframe",
         required=False,
         default=None,
-        help="Filter output to a date range: YYYY-MM-DD..YYYY-MM-DD",
+        help="Filter output to START..END; each bound is a date "
+             "(YYYY-MM-DD, whole UTC day) or an ISO 8601 datetime with "
+             "optional offset, e.g. 2023-06-01T08:00:00+02:00..2023-06-01T18:00:00+02:00",
         metavar="TIMEFRAME",
     )
     parser.add_argument(

@@ -38,6 +38,10 @@ what its timestamp means, where it came from, and what else observed it.
   instructions), `--symbols-dir`, targeted per-family symbol downloads,
   archive extraction with path-traversal and symlink checks, archive
   SHA-256 recorded in symbol state (#20).
+- Timeframes with ISO 8601 datetimes and offsets, validated before
+  collection; implausible timestamps flagged (`implausible-early` /
+  `implausible-future`) in a `Flags` column and counted in the manifest,
+  never dropped (#21).
 - CI on Python 3.9-3.13, PyPI release workflow with trusted publishing,
   synthetic-row tests for all 19 collectors (#23).
 

@@ -36,7 +36,8 @@ CSV_COLUMNS = ["Timestamp (UTC)", "Source", "Description", "Detail",
                "Inode", "UID", "GID", "Size", "Mode",
                "Event ID", "Timestamp Type", "Timestamp Quality", "Sources",
                "PID", "PPID", "Process", "Path", "User",
-               "Local Address", "Foreign Address", "Offset", "Anchored To"]
+               "Local Address", "Foreign Address", "Offset", "Anchored To",
+               "Flags"]
 
 # Leading characters that spreadsheet applications may interpret as the start
 # of a formula (CSV injection). Evidence strings come from a possibly
@@ -66,29 +67,71 @@ def sanitize_csv_cell(value: object) -> object:
 # Timeframe parsing
 # ---------------------------------------------------------------------------
 
-def parse_timeframe(timeframe: str) -> tuple[datetime, datetime]:
-    """Parse a ``YYYY-MM-DD..YYYY-MM-DD`` timeframe string.
+def _parse_timeframe_bound(text: str, *, is_end: bool) -> datetime:
+    """Parse one timeframe bound as a timezone-aware UTC datetime.
 
-    Returns a (start, end) pair of timezone-aware UTC datetimes where *end*
-    is the last second of the given day (23:59:59 UTC).
-
-    Raises ValueError if the format is invalid.
+    A bare date means the whole UTC day (start of day for the lower bound,
+    last microsecond for the upper). A full ISO 8601 datetime may carry an
+    offset or ``Z``; a naive datetime is read as UTC. A datetime upper
+    bound is the exact instant given, not end of day.
     """
+    text = text.strip()
     try:
-        start_str, end_str = timeframe.split("..")
-        start = datetime.strptime(start_str.strip(), "%Y-%m-%d").replace(
-            hour=0, minute=0, second=0, tzinfo=timezone.utc
+        day = datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        day = None
+    if day is not None:
+        if is_end:
+            return day.replace(
+                hour=23, minute=59, second=59, microsecond=999999,
+                tzinfo=timezone.utc,
+            )
+        return day.replace(tzinfo=timezone.utc)
+    candidate = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    parsed = datetime.fromisoformat(candidate)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def parse_timeframe(timeframe: str) -> tuple[datetime, datetime]:
+    """Parse a ``START..END`` timeframe string.
+
+    Each bound is a date (``YYYY-MM-DD``, whole UTC day) or an ISO 8601
+    datetime with optional offset, for example
+    ``2023-06-01T08:00:00+02:00..2023-06-01T18:00:00+02:00``. Incident
+    windows rarely align to UTC midnights, and the analyst's local offset
+    should not be converted by hand. Returns timezone-aware UTC bounds.
+
+    Raises ValueError if the format is invalid or end precedes start.
+    """
+    parts = timeframe.split("..")
+    if len(parts) != 2:
+        raise ValueError(
+            f"Invalid timeframe '{timeframe}'. Expected START..END with "
+            "dates (YYYY-MM-DD) or ISO 8601 datetimes"
         )
-        end = datetime.strptime(end_str.strip(), "%Y-%m-%d").replace(
-            hour=23, minute=59, second=59, tzinfo=timezone.utc
-        )
+    try:
+        start = _parse_timeframe_bound(parts[0], is_end=False)
+        end = _parse_timeframe_bound(parts[1], is_end=True)
     except ValueError as exc:
         raise ValueError(
-            f"Invalid timeframe '{timeframe}'. Expected format: YYYY-MM-DD..YYYY-MM-DD"
+            f"Invalid timeframe '{timeframe}'. Expected START..END with "
+            "dates (YYYY-MM-DD) or ISO 8601 datetimes"
         ) from exc
     if end < start:
-        raise ValueError("Timeframe end date must be >= start date.")
+        raise ValueError("Timeframe end must be >= start.")
     return start, end
+
+
+def filter_timeframe(
+    records: list[TimelineRecord], timeframe: Optional[str]
+) -> list[TimelineRecord]:
+    """Records inside the timeframe; untimed context is the caller's call."""
+    if not timeframe:
+        return list(records)
+    start, end = parse_timeframe(timeframe)
+    return [r for r in records if start <= r.timestamp <= end]
 
 
 # ---------------------------------------------------------------------------
@@ -127,7 +170,7 @@ def export_csv(
     end: Optional[datetime] = None
     if timeframe:
         start, end = parse_timeframe(timeframe)
-        log.info("Filtering to timeframe %s → %s", start.date(), end.date())
+        log.info("Filtering to timeframe %s .. %s", start.isoformat(), end.isoformat())
 
     filtered = []
     for rec in records:
@@ -167,6 +210,7 @@ def export_csv(
                 rec.foreign_addr,
                 rec.offset,
                 rec.anchored_to,
+                ";".join(rec.flags),
             ]
             if sanitize:
                 row = [sanitize_csv_cell(cell) for cell in row]
@@ -219,6 +263,9 @@ def export_mactime(
     Requires ``mactime`` from SleuthKit to be on PATH.
     """
     output_path = Path(output_path).resolve()
+    # Filter in Python: mactime only understands date ranges, while the
+    # timeframe may carry datetimes and offsets.
+    records = filter_timeframe(records, timeframe)
 
     mactime_bin = _find_mactime()
     if mactime_bin is None:
@@ -236,9 +283,6 @@ def export_mactime(
     log.info("Body file written to %s (%d lines)", body_path, len(records))
 
     cmd = [mactime_bin, "-d", "-b", str(body_path)]
-    if timeframe:
-        # mactime accepts dates as YYYY-MM-DD..YYYY-MM-DD directly
-        cmd.append(timeframe)
 
     log.info("Running: %s", " ".join(cmd))
     try:

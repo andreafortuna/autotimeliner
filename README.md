@@ -115,7 +115,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | Flag | Description |
 |---|---|
 | `-f`, `--imagefile` | Memory dump file or glob (e.g. `'*.raw'`) |
-| `-t`, `--timeframe` | Filter to `YYYY-MM-DD..YYYY-MM-DD` range |
+| `-t`, `--timeframe` | Filter to `START..END` (dates or ISO 8601 datetimes with offset) |
 | `-o`, `--output` | Output CSV path (default: `<imagefile>-timeline.csv`) |
 | `--os-hint` | Force image OS family (`windows`, `linux`, `mac`; aliases: `win`, `macos`, `darwin`) and skip auto-identification |
 | `--skip-timeliner` | Skip the timeliner plugin |

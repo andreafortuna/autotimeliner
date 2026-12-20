@@ -405,3 +405,35 @@ class TestDeduplication:
         records = create_timeline(**_windows_kwargs(dedup=True))
         assert len(records) == 1
         assert set(records[0].sources) == {"timeliner/pslist", "psscan"}
+
+
+
+class TestPlausibilityFlags:
+    def test_early_and_future_flagged_kept(self):
+        early = TimelineRecord(
+            timestamp=datetime(1970, 1, 1, tzinfo=timezone.utc),
+            source="mftscan", description="zeroed",
+            timestamp_type="created", path=r"\a.txt",
+        )
+        future = TimelineRecord(
+            timestamp=datetime(2099, 1, 1, tzinfo=timezone.utc),
+            source="mftscan", description="stomped",
+            timestamp_type="modified", path=r"\b.txt",
+        )
+        normal = TimelineRecord(
+            timestamp=TS, source="mftscan", description="ok",
+            timestamp_type="created", path=r"\c.txt",
+        )
+        untimed = TimelineRecord(
+            timestamp=datetime(1970, 1, 1, tzinfo=timezone.utc),
+            source="cmdline", description="context",
+            timestamp_quality="none", pid="1", process="cmd.exe",
+        )
+        flagged = timeliner.flag_timestamp_plausibility(
+            [early, future, normal, untimed], now=TS
+        )
+        assert flagged == 2
+        assert early.flags == ["implausible-early"]
+        assert future.flags == ["implausible-future"]
+        assert normal.flags == []
+        assert untimed.flags == []

@@ -99,6 +99,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | Flag | Description |
 |---|---|
 | `--use-mactime` | Legacy mode: write body files and call `mactime` (requires SleuthKit) |
+| `--no-dedup` | Keep duplicate events from multiple plugins instead of merging them with all sources listed |
 | `--include-untimed` | Merge untimed context records into the timeline (sorted last) instead of a separate `-context.csv` file |
 | `--no-sanitize` | Disable CSV injection sanitization (byte-exact values; spreadsheet formula risk) |
 | `-v`, `--verbose` | Show debug-level output |

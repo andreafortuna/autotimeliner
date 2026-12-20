@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1105,6 +1106,81 @@ def anchor_untimed_records(records: list[TimelineRecord]) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Deduplication
+# ---------------------------------------------------------------------------
+
+_PID_IN_TEXT = re.compile(r"\bPID[= ]?(\d+)\b", re.IGNORECASE)
+# Timestamp types that describe the same underlying fact across plugins.
+_TYPE_GROUPS = {"last_write": "modified"}
+
+
+def _dedup_key(rec: TimelineRecord) -> tuple:
+    """Canonical identity for deduplication.
+
+    The timeliner plugin re-emits facts that dedicated collectors also
+    report, often with different description wording and without structured
+    fields. Keys therefore prefer entity identity over description:
+    process lifecycle by PID, file/registry events by path, everything
+    else by event_id. Near-duplicates with different timestamps never
+    share a key: no fuzzy merging.
+    """
+    pid = rec.pid
+    if not pid:
+        match = _PID_IN_TEXT.search(f"{rec.description} {rec.detail}")
+        pid = match.group(1) if match else ""
+    if pid and rec.timestamp_type in ("started", "exited", "created"):
+        # timeliner reports process creation as "created", psscan/pslist
+        # as "started": same lifecycle fact.
+        ts_type = "started" if rec.timestamp_type == "created" else rec.timestamp_type
+        return ("process", rec.timestamp.isoformat(), ts_type, pid)
+    if rec.path:
+        ts_type = _TYPE_GROUPS.get(rec.timestamp_type, rec.timestamp_type)
+        return ("path", rec.timestamp.isoformat(), ts_type, rec.path.lower())
+    return ("event", rec.event_id)
+
+
+def _richness(rec: TimelineRecord) -> int:
+    fields = [
+        rec.pid, rec.ppid, rec.process, rec.path, rec.user,
+        rec.local_addr, rec.foreign_addr, rec.offset, rec.anchored_to,
+    ]
+    return sum(1 for f in fields if f) + (1 if rec.raw else 0)
+
+
+def deduplicate_records(
+    records: list[TimelineRecord],
+) -> tuple[list[TimelineRecord], int]:
+    """Merge duplicate events, keeping corroboration in ``sources``.
+
+    The surviving record is the one with the richest structured fields;
+    its ``sources`` list names every plugin that observed the event.
+    Returns ``(deduplicated records, number merged away)``.
+    """
+    by_key: dict[tuple, TimelineRecord] = {}
+    order: list[tuple] = []
+    merged = 0
+    for rec in records:
+        key = _dedup_key(rec)
+        existing = by_key.get(key)
+        if existing is None:
+            by_key[key] = rec
+            order.append(key)
+            continue
+        merged += 1
+        primary, secondary = (
+            (rec, existing) if _richness(rec) > _richness(existing)
+            else (existing, rec)
+        )
+        for source in secondary.sources:
+            if source not in primary.sources:
+                primary.sources.append(source)
+        if len(secondary.detail) > len(primary.detail):
+            primary.detail = secondary.detail
+        by_key[key] = primary
+    return [by_key[key] for key in order], merged
+
+
+# ---------------------------------------------------------------------------
 # Main facade
 # ---------------------------------------------------------------------------
 
@@ -1131,6 +1207,7 @@ def create_timeline(
     run_mac_bash: bool = True,
     run_mac_lsof: bool = True,
     failures: Optional[list[tuple[str, str]]] = None,
+    dedup: bool = True,
 ) -> list[TimelineRecord]:
     """Collect and merge timeline records from all selected plugins.
 
@@ -1209,6 +1286,14 @@ def create_timeline(
     anchored = anchor_untimed_records(records)
     if anchored:
         log.info("Anchored %d untimed records to process start times", anchored)
+    if dedup:
+        collected = len(records)
+        records, merged = deduplicate_records(records)
+        if merged:
+            log.info(
+                "Deduplication: %d collected, %d duplicates merged, %d final",
+                collected, merged, len(records),
+            )
     # Untimed records sort last: they are context, not timeline events.
     records.sort(key=lambda r: (r.timestamp_quality == "none", r.timestamp))
 

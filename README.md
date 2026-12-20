@@ -132,6 +132,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | `--with-handles` | Enable handle scanning (many records) |
 | `--with-envars` | Enable environment variables extraction |
 | `--use-mactime` | Legacy mode: use external `mactime` binary |
+| `--no-dedup` | Keep duplicate events from multiple plugins instead of merging them with all sources listed |
 | `--include-untimed` | Merge untimed context records into the timeline (sorted last) instead of a separate `-context.csv` file |
 | `--no-sanitize` | Disable CSV injection sanitization (byte-exact values; spreadsheet formula risk) |
 | `-v`, `--verbose` | Enable debug logging |
@@ -303,3 +304,9 @@ handles, envars, lsof) are anchored to their process creation time when
 available and marked `inferred`; the rest are written to a separate
 `<output>-context.csv` file instead of polluting the timeline with epoch
 1970 timestamps. `--include-untimed` merges them back, sorted last.
+
+Duplicate events reported by several plugins (the timeliner plugin already
+aggregates pslist and registry timestamps that dedicated collectors report
+again) are merged into a single record whose `Sources` column lists every
+plugin that observed it: corroboration is kept, double counting is not.
+`--no-dedup` restores the raw merged output.

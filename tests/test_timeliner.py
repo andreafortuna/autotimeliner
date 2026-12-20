@@ -305,3 +305,103 @@ class TestAnchoring:
         start = _start()
         assert timeliner.anchor_untimed_records([start]) == 0
         assert start.timestamp_quality == "native"
+
+
+# ---------------------------------------------------------------------------
+# Deduplication (issue #17)
+# ---------------------------------------------------------------------------
+
+class TestDeduplication:
+    def test_process_creation_timeliner_and_psscan_merge(self):
+        from_timeliner = TimelineRecord(
+            timestamp=TS, source="timeliner/pslist",
+            description="cmd.exe (PID 1234)", timestamp_type="created",
+        )
+        # timeliner reports creation as "created", psscan as "started":
+        # deduplication must still recognise the same lifecycle fact.
+        from_psscan = TimelineRecord(
+            timestamp=TS, source="psscan",
+            description="Process Created: cmd.exe",
+            timestamp_type="started", pid="1234", ppid="500",
+            process="cmd.exe", offset="0xabc",
+        )
+        records, merged = timeliner.deduplicate_records(
+            [from_timeliner, from_psscan]
+        )
+        assert merged == 1
+        assert len(records) == 1
+        assert records[0].sources == ["psscan", "timeliner/pslist"] or \
+            set(records[0].sources) == {"psscan", "timeliner/pslist"}
+        # Richest record survives.
+        assert records[0].pid == "1234"
+        assert records[0].offset == "0xabc"
+
+    def test_exact_duplicates_merge(self):
+        a = TimelineRecord(timestamp=TS, source="mftscan", description="x")
+        b = TimelineRecord(timestamp=TS, source="mftscan", description="x")
+        records, merged = timeliner.deduplicate_records([a, b])
+        assert (len(records), merged) == (1, 1)
+
+    def test_macb_types_same_path_not_merged(self):
+        created = TimelineRecord(
+            timestamp=TS, source="mftscan", description=r"\a.txt",
+            timestamp_type="created", path=r"\a.txt",
+        )
+        modified = TimelineRecord(
+            timestamp=TS, source="mftscan", description=r"\a.txt",
+            timestamp_type="modified", path=r"\a.txt",
+        )
+        records, merged = timeliner.deduplicate_records([created, modified])
+        assert (len(records), merged) == (2, 0)
+
+    def test_shellbags_and_timeliner_registry_merge(self):
+        shellbags = TimelineRecord(
+            timestamp=TS, source="shellbags",
+            description=r"C:\Users\victim\Desktop",
+            timestamp_type="last_write",
+            path=r"C:\Users\victim\Desktop", user="victim",
+        )
+        from_timeliner = TimelineRecord(
+            timestamp=TS, source="timeliner/registry",
+            description=r"C:\Users\victim\Desktop",
+            timestamp_type="modified", path=r"C:\Users\victim\Desktop",
+        )
+        records, merged = timeliner.deduplicate_records(
+            [shellbags, from_timeliner]
+        )
+        assert (len(records), merged) == (1, 1)
+        assert set(records[0].sources) == {"shellbags", "timeliner/registry"}
+
+    def test_different_timestamps_never_merge(self):
+        later = datetime(2023, 6, 1, 10, 0, 1, tzinfo=timezone.utc)
+        a = TimelineRecord(
+            timestamp=TS, source="psscan", description="Process Created: x",
+            timestamp_type="started", pid="1", process="x",
+        )
+        b = TimelineRecord(
+            timestamp=later, source="psscan", description="Process Created: x",
+            timestamp_type="started", pid="1", process="x",
+        )
+        records, merged = timeliner.deduplicate_records([a, b])
+        assert (len(records), merged) == (2, 0)
+
+    def test_create_timeline_no_dedup_keeps_duplicates(self, monkeypatch):
+        rows = [{
+            "Plugin": "pslist", "Description": "cmd.exe (PID 1234)",
+            "Created Date": TS, "Modified Date": None,
+            "Accessed Date": None, "Changed Date": None,
+        }]
+        _mock_plugin(monkeypatch, rows)
+        monkeypatch.setattr(
+            timeliner, "collect_mftscan",
+            lambda _path: [TimelineRecord(
+                timestamp=TS, source="psscan",
+                description="Process Created: cmd.exe",
+                timestamp_type="started", pid="1234", process="cmd.exe",
+            )],
+        )
+        records = create_timeline(**_windows_kwargs(dedup=False))
+        assert len(records) == 2
+        records = create_timeline(**_windows_kwargs(dedup=True))
+        assert len(records) == 1
+        assert set(records[0].sources) == {"timeliner/pslist", "psscan"}

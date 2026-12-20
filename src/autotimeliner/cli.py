@@ -178,6 +178,7 @@ def process_image(
     os_hint: Optional[str] = None,
     sanitize: bool = True,
     include_untimed: bool = False,
+    dedup: bool = True,
 ) -> int:
     """Process one image. Returns 0 on success, 2 on partial success
     (some plugins failed but output was written), 1 on failure."""
@@ -388,6 +389,7 @@ def process_image(
         run_mac_bash=run_mac_bash,
         run_mac_lsof=run_mac_lsof,
         failures=failures,
+        dedup=dedup,
     )
 
     if failures:
@@ -576,6 +578,12 @@ def main() -> None:
         help="Legacy mode: use the external mactime binary (requires SleuthKit)",
     )
     parser.add_argument(
+        "--no-dedup",
+        action="store_true",
+        help="Keep duplicate events reported by multiple plugins instead of "
+             "merging them into one record with all sources listed",
+    )
+    parser.add_argument(
         "--include-untimed",
         action="store_true",
         help="Merge untimed context records into the timeline (sorted last) "
@@ -642,6 +650,7 @@ def main() -> None:
                 os_hint=args.os_hint,
                 sanitize=not args.no_sanitize,
                 include_untimed=args.include_untimed,
+                dedup=not args.no_dedup,
             )
         except Exception as exc:  # noqa: BLE001
             # One bad image must not stop the batch.

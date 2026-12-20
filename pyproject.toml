@@ -22,6 +22,8 @@ packages = [{ include = "autotimeliner", from = "src" }]
 [tool.poetry.dependencies]
 python = "^3.9"
 volatility3 = ">=2.5"
+# Required by the windows.mftscan plugin; without it that phase is skipped.
+yara-python = ">=4.0"
 jsonschema = ">=4.0"
 
 [tool.poetry.group.dev.dependencies]

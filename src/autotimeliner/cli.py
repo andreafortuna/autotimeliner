@@ -130,6 +130,10 @@ def _setup_logging(verbose: bool) -> None:
     # Volatility may emit YARA availability messages even when YARA-based
     # plugins are not used by AutoTimeliner.
     logging.getLogger("volatility3.plugins.yarascan").setLevel(logging.ERROR)
+    if not verbose:
+        # Volatility3 automagic chatter drowns the run summary; warnings
+        # and errors still surface, -v restores everything.
+        logging.getLogger("volatility3").setLevel(logging.WARNING)
 
 
 def _bold(text: str) -> str:

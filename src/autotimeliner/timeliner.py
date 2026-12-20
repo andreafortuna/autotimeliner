@@ -1318,13 +1318,16 @@ def create_timeline(
             phase_records = collector(image_path)
         except Exception as exc:  # noqa: BLE001 - isolate plugin failures
             log.error("Phase %s failed, continuing with remaining plugins: %s", label, exc)
+            # Some Volatility3 exceptions carry an empty message; the
+            # manifest must still say what failed.
+            error = str(exc) or type(exc).__name__
             if failures is not None:
-                failures.append((label, str(exc)))
-            scan_phases.append(f"{label}: FAILED ({exc})")
+                failures.append((label, error))
+            scan_phases.append(f"{label}: FAILED ({error})")
             phase_stats.append({
                 "label": label, "status": "failed", "records": 0,
                 "duration_seconds": round(time.monotonic() - started, 3),
-                "error": str(exc),
+                "error": error,
             })
             continue
         records.extend(phase_records)

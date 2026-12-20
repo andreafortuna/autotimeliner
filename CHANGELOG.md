@@ -58,6 +58,14 @@ what its timestamp means, where it came from, and what else observed it.
   default (OWASP guidance); `--no-sanitize` restores byte-exact values
   (#22).
 
+### Fixed
+
+- `yara-python` is now a declared dependency: without it the
+  `windows.mftscan` plugin silently never loads.
+- Plugin failures with an empty exception message are recorded by
+  exception type in the manifest instead of as an empty string.
+- Volatility3 automagic logging is quieted to warnings unless `-v`.
+
 ### Migration from 2.0.0
 
 - Parsers reading the first nine CSV columns positionally are unaffected.

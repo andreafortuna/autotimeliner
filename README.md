@@ -9,6 +9,12 @@
 AutoTimeliner runs multiple Volatility3 plugins against Windows, Linux, and
 macOS memory images, then merges their output into a single, sorted CSV timeline:
 
+![AutoTimeliner demo run on a public Windows XP image](docs/assets/autotimeliner-demo.gif)
+
+Demo: documented run on the Volatility Foundation's public Windows XP
+test image, sped up 8x. Details and counts in
+[docs/sample-run.md](docs/sample-run.md).
+
 | Family | Plugins | What they capture |
 |---|---|---|
 | All | `timeliner` | Cross-plugin timestamp events |

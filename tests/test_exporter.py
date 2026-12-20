@@ -146,3 +146,26 @@ class TestSanitizeCsvCell:
         export_csv(records, out, sanitize=False)
         rows = list(csv.reader(out.open()))
         assert rows[1][2] == "=2+2"
+
+
+class TestCanonicalColumns:
+    def test_new_columns_appended_after_original(self, tmp_path: Path):
+        rec = _make_record("2023-06-01T10:00:00", source="psscan", desc="x")
+        rec.pid = "1234"
+        rec.process = "cmd.exe"
+        rec.timestamp_type = "started"
+        out = tmp_path / "out.csv"
+        export_csv([rec], out)
+        rows = list(csv.DictReader(out.open()))
+        assert rows[0]["Event ID"] == rec.event_id
+        assert rows[0]["Timestamp Type"] == "started"
+        assert rows[0]["Timestamp Quality"] == "native"
+        assert rows[0]["Sources"] == "psscan"
+        assert rows[0]["PID"] == "1234"
+        assert rows[0]["Process"] == "cmd.exe"
+        # Original columns keep their positions for positional parsers.
+        header = list(csv.reader(out.open()))[0]
+        assert header[:9] == [
+            "Timestamp (UTC)", "Source", "Description", "Detail",
+            "Inode", "UID", "GID", "Size", "Mode",
+        ]

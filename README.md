@@ -220,6 +220,17 @@ The output CSV has the following columns:
 | `UID` / `GID` | User/group identifiers |
 | `Size` | File size in bytes |
 | `Mode` | File mode string |
+| `Event ID` | Deterministic event identity (stable across runs; same fact from two plugins shares it) |
+| `Timestamp Type` | What the timestamp means: `created`, `modified`, `accessed`, `changed`, `started`, `exited`, `connected`, `last_write`, `loaded`, `executed`, `unknown` |
+| `Timestamp Quality` | `native` (reported by the plugin), `inferred` (derived), `none` (no usable timestamp) |
+| `Sources` | Plugins that observed the event, `;`-separated |
+| `PID` / `PPID` / `Process` | Process identity where applicable |
+| `Path` / `User` | File path and user where applicable |
+| `Local Address` / `Foreign Address` | Network endpoints where applicable |
+| `Offset` | Memory offset where applicable |
+
+CSV schema v2: the canonical columns above are appended after the original
+nine, so existing positional parsers keep working.
 
 Evidence strings come from a possibly compromised memory image, so text cells
 that a spreadsheet could execute as a formula (leading `=`, `+`, `-`, `@`,

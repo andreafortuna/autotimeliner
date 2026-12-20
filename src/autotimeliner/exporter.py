@@ -28,9 +28,15 @@ log = logging.getLogger(__name__)
 _BODY_HEADER = ["MD5", "name", "inode", "mode_as_string", "UID", "GID",
                  "size", "atime", "mtime", "ctime", "crtime"]
 
-# CSV output columns (human-friendly)
+# CSV output columns (human-friendly). Schema v2: canonical event fields
+# (issue #15) are appended after the original columns so existing positional
+# parsers keep working.
+CSV_SCHEMA_VERSION = 2
 CSV_COLUMNS = ["Timestamp (UTC)", "Source", "Description", "Detail",
-               "Inode", "UID", "GID", "Size", "Mode"]
+               "Inode", "UID", "GID", "Size", "Mode",
+               "Event ID", "Timestamp Type", "Timestamp Quality", "Sources",
+               "PID", "PPID", "Process", "Path", "User",
+               "Local Address", "Foreign Address", "Offset"]
 
 # Leading characters that spreadsheet applications may interpret as the start
 # of a formula (CSV injection). Evidence strings come from a possibly
@@ -148,6 +154,18 @@ def export_csv(
                 rec.gid,
                 rec.size,
                 rec.mode,
+                rec.event_id,
+                rec.timestamp_type,
+                rec.timestamp_quality,
+                ";".join(rec.sources),
+                rec.pid,
+                rec.ppid,
+                rec.process,
+                rec.path,
+                rec.user,
+                rec.local_addr,
+                rec.foreign_addr,
+                rec.offset,
             ]
             if sanitize:
                 row = [sanitize_csv_cell(cell) for cell in row]

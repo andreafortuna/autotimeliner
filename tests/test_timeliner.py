@@ -92,3 +92,157 @@ class TestFailureIsolation:
 
         records = create_timeline(**_windows_kwargs())
         assert [r.description for r in records] == ["kept"]
+
+
+# ---------------------------------------------------------------------------
+# Canonical event model (issue #15)
+# ---------------------------------------------------------------------------
+
+def _mock_plugin(monkeypatch, rows):
+    monkeypatch.setattr(timeliner, "get_plugin_class", lambda name: object)
+    monkeypatch.setattr(
+        timeliner, "run_plugin",
+        lambda image_path, plugin_class, progress_callback=None: rows,
+    )
+
+
+TS = datetime(2023, 6, 1, 10, 0, 0, tzinfo=timezone.utc)
+
+
+class TestEventModel:
+    def test_event_id_deterministic(self):
+        a = TimelineRecord(timestamp=TS, source="psscan", description="x", pid="4")
+        b = TimelineRecord(timestamp=TS, source="psscan", description="x", pid="4")
+        assert a.event_id == b.event_id
+        assert len(a.event_id) == 32
+
+    def test_event_id_ignores_source_for_corroboration(self):
+        a = TimelineRecord(
+            timestamp=TS, source="timeliner/pslist",
+            description="Process Created: cmd.exe", pid="4",
+            timestamp_type="started",
+        )
+        b = TimelineRecord(
+            timestamp=TS, source="psscan",
+            description="Process Created: cmd.exe", pid="4",
+            timestamp_type="started",
+        )
+        assert a.event_id == b.event_id
+
+    def test_event_id_changes_with_timestamp_and_entity(self):
+        a = TimelineRecord(timestamp=TS, source="psscan", description="x", pid="4")
+        later = TimelineRecord(
+            timestamp=datetime(2023, 6, 1, 11, 0, 0, tzinfo=timezone.utc),
+            source="psscan", description="x", pid="4",
+        )
+        other_pid = TimelineRecord(timestamp=TS, source="psscan", description="x", pid="8")
+        assert a.event_id != later.event_id
+        assert a.event_id != other_pid.event_id
+
+    def test_sources_defaults_to_source(self):
+        rec = TimelineRecord(timestamp=TS, source="mftscan", description="x")
+        assert rec.sources == ["mftscan"]
+        assert rec.timestamp_quality == "native"
+        assert rec.timestamp_type == "unknown"
+
+
+class TestCollectorStructuredFields:
+    def test_psscan(self, monkeypatch):
+        _mock_plugin(monkeypatch, [{
+            "PID": 1234, "PPID": 500, "ImageFileName": "cmd.exe",
+            "Offset": "0xabc", "CreateTime": TS, "ExitTime": None,
+        }])
+        (rec,) = timeliner.collect_psscan("/tmp/x.raw")
+        assert (rec.pid, rec.ppid, rec.process, rec.offset) == ("1234", "500", "cmd.exe", "0xabc")
+        assert rec.timestamp_type == "started"
+        assert rec.timestamp_quality == "native"
+        assert rec.raw["ImageFileName"] == "cmd.exe"
+
+    def test_mftscan_timestamp_types(self, monkeypatch):
+        _mock_plugin(monkeypatch, [{
+            "Filename": r"\Windows\cmd.exe", "Inode": 42, "Size": 100,
+            "Type": "FILE", "Created Date": TS, "Modified Date": TS,
+            "Accessed Date": None, "Changed Date": None,
+        }])
+        records = timeliner.collect_mftscan("/tmp/x.raw")
+        assert [r.timestamp_type for r in records] == ["created", "modified"]
+        assert all(r.path == r"\Windows\cmd.exe" for r in records)
+        assert records[0].event_id != records[1].event_id
+
+    def test_shellbags_user_and_path(self, monkeypatch):
+        _mock_plugin(monkeypatch, [{
+            "Path": r"C:\Users\victim\Desktop", "User": "victim",
+            "Last Write Time": TS, "Last Accessed": None, "Modified Date": None,
+        }])
+        (rec,) = timeliner.collect_shellbags("/tmp/x.raw")
+        assert rec.user == "victim"
+        assert rec.path == r"C:\Users\victim\Desktop"
+        assert rec.timestamp_type == "last_write"
+
+    def test_cmdline_is_untimed(self, monkeypatch):
+        _mock_plugin(monkeypatch, [{
+            "PID": 99, "Process": "powershell.exe", "Args": "-enc AAAA",
+        }])
+        (rec,) = timeliner.collect_cmdline("/tmp/x.raw")
+        assert rec.timestamp_quality == "none"
+        assert rec.pid == "99"
+        assert rec.process == "powershell.exe"
+
+    def test_netscan_endpoints(self, monkeypatch):
+        _mock_plugin(monkeypatch, [{
+            "Proto": "TCPv4", "LocalAddr": "192.168.1.10", "LocalPort": 50000,
+            "ForeignAddr": "203.0.113.5", "ForeignPort": 443,
+            "State": "ESTABLISHED", "PID": 99, "Owner": "powershell.exe",
+            "Created": TS,
+        }])
+        (rec,) = timeliner.collect_netscan("/tmp/x.raw")
+        assert rec.local_addr == "192.168.1.10:50000"
+        assert rec.foreign_addr == "203.0.113.5:443"
+        assert rec.timestamp_type == "connected"
+        assert rec.process == "powershell.exe"
+
+    def test_malfind_is_untimed_with_offset(self, monkeypatch):
+        _mock_plugin(monkeypatch, [{
+            "PID": 2468, "Process": "svchost.exe", "Start VPN": "0x1000",
+            "End VPN": "0x2000", "Protection": "PAGE_EXECUTE_READWRITE",
+            "Tag": "VadS",
+        }])
+        (rec,) = timeliner.collect_malfind("/tmp/x.raw")
+        assert rec.timestamp_quality == "none"
+        assert rec.offset == "0x1000"
+        assert rec.pid == "2468"
+
+    def test_linux_bash_without_time_is_untimed(self, monkeypatch):
+        _mock_plugin(monkeypatch, [{
+            "PID": 100, "Task": "bash", "Command": "id",
+        }])
+        (rec,) = timeliner.collect_linux_bash("/tmp/x.mem")
+        assert rec.timestamp_quality == "none"
+        assert rec.process == "bash"
+
+    def test_linux_bash_with_time_is_native(self, monkeypatch):
+        _mock_plugin(monkeypatch, [{
+            "PID": 100, "Task": "bash", "Command": "id", "Command Time": TS,
+        }])
+        (rec,) = timeliner.collect_linux_bash("/tmp/x.mem")
+        assert rec.timestamp_quality == "native"
+        assert rec.timestamp_type == "executed"
+
+    def test_mac_pslist(self, monkeypatch):
+        _mock_plugin(monkeypatch, [{
+            "PID": 7, "PPID": 1, "COMM": "launchd",
+            "Start Time": TS, "Exit Time": None,
+        }])
+        (rec,) = timeliner.collect_mac_pslist("/tmp/x.mem")
+        assert rec.process == "launchd"
+        assert rec.timestamp_type == "started"
+
+    def test_timeliner_plugin_timestamp_types(self, monkeypatch):
+        _mock_plugin(monkeypatch, [{
+            "Plugin": "pslist", "Description": "cmd.exe",
+            "Created Date": TS, "Modified Date": None,
+            "Accessed Date": None, "Changed Date": None,
+        }])
+        (rec,) = timeliner.collect_timeliner("/tmp/x.raw")
+        assert rec.source == "timeliner/pslist"
+        assert rec.timestamp_type == "created"

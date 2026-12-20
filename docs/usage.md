@@ -228,6 +228,17 @@ The CSV file contains these columns:
 | `GID` | Group identifier |
 | `Size` | File size in bytes |
 | `Mode` | File mode string (e.g. `----------`) |
+| `Event ID` | Deterministic event identity, stable across runs on the same image; the same fact observed by two plugins shares the same ID |
+| `Timestamp Type` | `created`, `modified`, `accessed`, `changed`, `started`, `exited`, `connected`, `last_write`, `loaded`, `executed` or `unknown` |
+| `Timestamp Quality` | `native` (plugin-reported), `inferred` (derived) or `none` (no usable timestamp) |
+| `Sources` | Plugins that observed the event, `;`-separated |
+| `PID` / `PPID` / `Process` | Process identity where applicable |
+| `Path` / `User` | File path and user where applicable |
+| `Local Address` / `Foreign Address` | Network endpoints where applicable |
+| `Offset` | Memory offset where applicable |
+
+CSV schema v2: canonical columns are appended after the original nine
+columns, so existing positional parsers keep working.
 
 ### Example rows
 

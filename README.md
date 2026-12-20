@@ -132,6 +132,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | `--with-handles` | Enable handle scanning (many records) |
 | `--with-envars` | Enable environment variables extraction |
 | `--use-mactime` | Legacy mode: use external `mactime` binary |
+| `--hash` | Record the image SHA-256 in the run manifest (reads the whole image) |
 | `--no-dedup` | Keep duplicate events from multiple plugins instead of merging them with all sources listed |
 | `--include-untimed` | Merge untimed context records into the timeline (sorted last) instead of a separate `-context.csv` file |
 | `--no-sanitize` | Disable CSV injection sanitization (byte-exact values; spreadsheet formula risk) |
@@ -310,3 +311,8 @@ aggregates pslist and registry timestamps that dedicated collectors report
 again) are merged into a single record whose `Sources` column lists every
 plugin that observed it: corroboration is kept, double counting is not.
 `--no-dedup` restores the raw merged output.
+
+Every run also writes a `<output>-manifest.json` provenance record: tool and
+Volatility3 versions, image size (and SHA-256 with `--hash`), how the OS was
+identified, per-plugin status, durations and failures, record counts across
+collection, anchoring and deduplication, timeframe, outputs and exit status.

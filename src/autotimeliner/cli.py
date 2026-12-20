@@ -13,6 +13,8 @@ from __future__ import annotations
 import logging
 import sys
 import textwrap
+from collections import Counter
+from datetime import datetime, timezone
 from glob import glob
 from pathlib import Path
 from typing import Optional
@@ -20,7 +22,12 @@ from typing import Optional
 from autotimeliner import __version__
 from autotimeliner.timeliner import create_timeline
 from autotimeliner.exporter import export_csv, export_mactime
-from autotimeliner.vol3_runner import identify_memory_profile
+from autotimeliner.manifest import build_manifest, sha256_file, write_manifest
+from autotimeliner.vol3_runner import (
+    DEFAULT_SYMBOLS_DIR,
+    _read_symbol_state,
+    identify_memory_profile,
+)
 
 ASCII_LOGO = r"""
                 _     _______ _                _ _                 
@@ -179,10 +186,12 @@ def process_image(
     sanitize: bool = True,
     include_untimed: bool = False,
     dedup: bool = True,
+    hash_image: bool = False,
 ) -> int:
     """Process one image. Returns 0 on success, 2 on partial success
     (some plugins failed but output was written), 1 on failure."""
     log = logging.getLogger(__name__)
+    started_at = datetime.now(timezone.utc)
     out_path = output or image_path.parent / (image_path.name + "-timeline.csv")
 
     log.info("=" * 70)
@@ -195,6 +204,7 @@ def process_image(
         os_family = normalized_hint
         profile_hint = f"hint:{normalized_hint}"
         probe = "user-hint"
+        identification = "os-hint"
     else:
         log.info("Identifying memory dump OS and version...")
         log.info("OS identification may take some time while Volatility automagics initialize")
@@ -202,6 +212,7 @@ def process_image(
         os_family = profile.get("os") or "unknown"
         profile_hint = profile.get("profile") or "n/a"
         probe = profile.get("probe_plugin") or "n/a"
+        identification = f"probe:{probe}"
     log.info(
         "OS identification result -> os=%s, profile=%s, probe=%s",
         os_family,
@@ -366,6 +377,7 @@ def process_image(
 
     log.info("Collecting timeline data from Volatility3 plugins...")
     failures: list[tuple[str, str]] = []
+    stats: dict = {}
     records = create_timeline(
         image_path=image_path,
         os_family=effective_os_family,
@@ -390,6 +402,7 @@ def process_image(
         run_mac_lsof=run_mac_lsof,
         failures=failures,
         dedup=dedup,
+        stats=stats,
     )
 
     if failures:
@@ -412,9 +425,11 @@ def process_image(
         timeline_records = [r for r in records if r.timestamp_quality != "none"]
         context_records = [r for r in records if r.timestamp_quality == "none"]
 
+    outputs: list[Path] = []
     if context_records:
         context_path = _context_path(out_path)
         export_csv(context_records, context_path, sanitize=sanitize)
+        outputs.append(context_path)
         log.log(
             SUCCESS_LEVEL,
             "%d untimed context records saved to: %s",
@@ -435,25 +450,63 @@ def process_image(
             export_mactime(timeline_records, out_path, timeframe, sanitize=sanitize)
         else:
             export_csv(timeline_records, out_path, timeframe, sanitize=sanitize)
-        if failures and not context_records:
-            return 1
-        return 2 if failures else 0
-
-    log.log(
-        SUCCESS_LEVEL,
-        "%d timeline records collected (%d untimed context). Writing output...",
-        len(timeline_records),
-        len(context_records),
-    )
-
-    if use_mactime:
-        log.info("Legacy mode enabled: using external mactime binary")
-        result = export_mactime(timeline_records, out_path, timeframe, sanitize=sanitize)
+        outputs.append(out_path)
+        status = 1 if failures and not context_records else 2 if failures else 0
     else:
-        result = export_csv(timeline_records, out_path, timeframe, sanitize=sanitize)
+        log.log(
+            SUCCESS_LEVEL,
+            "%d timeline records collected (%d untimed context). Writing output...",
+            len(timeline_records),
+            len(context_records),
+        )
+        if use_mactime:
+            log.info("Legacy mode enabled: using external mactime binary")
+            result = export_mactime(timeline_records, out_path, timeframe, sanitize=sanitize)
+        else:
+            result = export_csv(timeline_records, out_path, timeframe, sanitize=sanitize)
+        outputs.append(result)
+        log.log(SUCCESS_LEVEL, "Timeline saved to: %s", result)
+        status = 2 if failures else 0
 
-    log.log(SUCCESS_LEVEL, "Timeline saved to: %s", result)
-    return 2 if failures else 0
+    # End-of-run summary and provenance manifest.
+    if timeline_records:
+        timed = [r for r in timeline_records if r.timestamp_quality != "none"]
+        top_sources = ", ".join(
+            f"{name}={count}"
+            for name, count in Counter(r.source for r in timeline_records).most_common(5)
+        )
+        time_range = (
+            f"{min(r.timestamp for r in timed).isoformat()} .. "
+            f"{max(r.timestamp for r in timed).isoformat()}"
+            if timed else "n/a"
+        )
+        log.info(
+            "Run summary: %d timeline records, %d context, range %s, top sources: %s",
+            len(timeline_records), len(context_records), time_range, top_sources,
+        )
+    image_sha256 = sha256_file(image_path) if hash_image else None
+    manifest = build_manifest(
+        image_path=image_path,
+        started_at=started_at,
+        finished_at=datetime.now(timezone.utc),
+        os_family=effective_os_family,
+        profile_hint=profile_hint,
+        identification=identification,
+        planned_plugins=planned_plugins,
+        stats=stats,
+        failures=failures,
+        timeframe=timeframe,
+        timeline_records=len(timeline_records),
+        context_records=len(context_records),
+        outputs=outputs,
+        status=status,
+        image_sha256=image_sha256,
+        symbols_dir=DEFAULT_SYMBOLS_DIR,
+        symbols_state=_read_symbol_state(DEFAULT_SYMBOLS_DIR),
+    )
+    manifest_file = write_manifest(manifest, out_path)
+    log.log(SUCCESS_LEVEL, "Run manifest saved to: %s", manifest_file)
+    return status
 
 
 def main() -> None:
@@ -578,6 +631,12 @@ def main() -> None:
         help="Legacy mode: use the external mactime binary (requires SleuthKit)",
     )
     parser.add_argument(
+        "--hash",
+        action="store_true",
+        help="Compute the SHA-256 of the memory image and record it in the "
+             "run manifest (reads the whole image; off by default)",
+    )
+    parser.add_argument(
         "--no-dedup",
         action="store_true",
         help="Keep duplicate events reported by multiple plugins instead of "
@@ -651,6 +710,7 @@ def main() -> None:
                 sanitize=not args.no_sanitize,
                 include_untimed=args.include_untimed,
                 dedup=not args.no_dedup,
+                hash_image=args.hash,
             )
         except Exception as exc:  # noqa: BLE001
             # One bad image must not stop the batch.

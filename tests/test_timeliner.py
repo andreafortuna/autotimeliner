@@ -28,7 +28,6 @@ def _windows_kwargs(**overrides):
         os_family="windows",
         run_timeliner=True,
         run_mftscan=True,
-        run_shellbags=False,
         run_psscan=False,
         run_cmdline=False,
         run_netscan=False,
@@ -168,16 +167,6 @@ class TestCollectorStructuredFields:
         assert [r.timestamp_type for r in records] == ["created", "modified"]
         assert all(r.path == r"\Windows\cmd.exe" for r in records)
         assert records[0].event_id != records[1].event_id
-
-    def test_shellbags_user_and_path(self, monkeypatch):
-        _mock_plugin(monkeypatch, [{
-            "Path": r"C:\Users\victim\Desktop", "User": "victim",
-            "Last Write Time": TS, "Last Accessed": None, "Modified Date": None,
-        }])
-        (rec,) = timeliner.collect_shellbags("/tmp/x.raw")
-        assert rec.user == "victim"
-        assert rec.path == r"C:\Users\victim\Desktop"
-        assert rec.timestamp_type == "last_write"
 
     def test_cmdline_is_untimed(self, monkeypatch):
         _mock_plugin(monkeypatch, [{
@@ -354,9 +343,9 @@ class TestDeduplication:
         records, merged = timeliner.deduplicate_records([created, modified])
         assert (len(records), merged) == (2, 0)
 
-    def test_shellbags_and_timeliner_registry_merge(self):
-        shellbags = TimelineRecord(
-            timestamp=TS, source="shellbags",
+    def test_registry_path_and_timeliner_merge(self):
+        registry = TimelineRecord(
+            timestamp=TS, source="userassist",
             description=r"C:\Users\victim\Desktop",
             timestamp_type="last_write",
             path=r"C:\Users\victim\Desktop", user="victim",
@@ -367,10 +356,10 @@ class TestDeduplication:
             timestamp_type="modified", path=r"C:\Users\victim\Desktop",
         )
         records, merged = timeliner.deduplicate_records(
-            [shellbags, from_timeliner]
+            [registry, from_timeliner]
         )
         assert (len(records), merged) == (1, 1)
-        assert set(records[0].sources) == {"shellbags", "timeliner/registry"}
+        assert set(records[0].sources) == {"userassist", "timeliner/registry"}
 
     def test_different_timestamps_never_merge(self):
         later = datetime(2023, 6, 1, 10, 0, 1, tzinfo=timezone.utc)

@@ -88,7 +88,6 @@ class TestCliWritesManifest:
             use_mactime=False,
             skip_timeliner=False,
             skip_mftscan=False,
-            skip_shellbags=True,
             skip_psscan=True,
             skip_cmdline=True,
             skip_netscan=True,

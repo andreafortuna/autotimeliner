@@ -14,7 +14,7 @@ and v2 (Volatility3-based) and how to update your workflows.
 | `imageinfo` (profile detection) | Replaced by Vol3 probe | AutoTimeliner performs best-effort OS/profile probing via Volatility3 plugins |
 | `timeliner --output=body` | `timeliner.Timeliner` | Same concept, TreeGrid output |
 | `mftparser --output=body` | `windows.mftscan.MFTScan` | Scans memory for in-memory MFT FILE objects |
-| `shellbags --output=body` | `windows.shellbags.ShellBags` | Same registry data, new API |
+| `shellbags --output=body` | (none) | No Volatility3 core equivalent; the collector was removed in 2.1.0, see the changelog |
 
 ### Removed concepts
 
@@ -31,7 +31,7 @@ and v2 (Volatility3-based) and how to update your workflows.
 | Feature | Flag |
 |---|---|
 | Explicit output path | `-o` / `--output` |
-| Skip core plugins | `--skip-timeliner`, `--skip-mftscan`, `--skip-shellbags`, `--skip-psscan`, `--skip-netscan`, etc. |
+| Skip core plugins | `--skip-timeliner`, `--skip-mftscan`, `--skip-psscan`, `--skip-netscan`, etc. |
 | Enable extended plugins | `--with-dlllist`, `--with-filescan`, `--with-handles`, `--with-envars` |
 | Verbose debug logging | `-v` / `--verbose` |
 | Version string | `--version` |
@@ -78,7 +78,7 @@ autotimeliner -f memory.raw -t 2023-10-17..2023-10-21
 #   1. volatility3 Python API — automatic symbol table setup + OS/profile probe
 #   2. volatility3.plugins.timeliner.Timeliner       → rows in memory
 #   3. volatility3.plugins.windows.mftscan.MFTScan   → rows in memory
-#   4. volatility3.plugins.windows.shellbags.ShellBags → rows in memory
+#   4. (shellbags: no Volatility3 core plugin, collector removed in 2.1.0)
 #   5. volatility3.plugins.windows.psscan.PsScan     → rows in memory
 #   6. volatility3.plugins.windows.cmdline.CmdLine   → rows in memory
 #   7. volatility3.plugins.windows.netscan.NetScan   → rows in memory

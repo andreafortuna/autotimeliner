@@ -55,7 +55,11 @@ run continued, which is the behaviour the exit code exists to signal:
   supported: 5.1 15.2600!`: Volatility3 netscan does not support
   Windows XP. The failure is recorded in the manifest, not hidden.
 - ShellBags produced nothing: `windows.shellbags` is not present in
-  Volatility3 2.28.2, so the collector skips with a warning.
+  Volatility3 2.28.2. Decision: the collector and the `--skip-shellbags`
+  flag were removed rather than kept as a permanently empty phase. If
+  shellbag evidence is needed, run a dedicated registry tool on the
+  hives; folder-interaction times are not reconstructed from memory
+  here.
 - MFT Scanning as a dedicated collector returned 0 records while the
   timeliner plugin's MFTScan component supplied the file records; the
   `yara-python` dependency (now declared) is what enables that component.

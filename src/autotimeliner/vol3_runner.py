@@ -43,7 +43,6 @@ _plugin_list: dict[str, Type] = {}
 REQUIRED_PLUGIN_MODULES: tuple[str, ...] = (
     "volatility3.plugins.timeliner",
     "volatility3.plugins.windows.mftscan",
-    "volatility3.plugins.windows.shellbags",
     "volatility3.plugins.windows.info",
     "volatility3.plugins.linux.banners",
     "volatility3.plugins.linux.pslist",
@@ -476,7 +475,7 @@ def get_plugin_class(name: str) -> Optional[Type]:
     """Return a plugin class by its dotted Vol3 name, or None if not found.
 
     Examples of valid names: ``"timeliner.Timeliner"``,
-    ``"windows.mftscan.MFTScan"``, ``"windows.shellbags.ShellBags"``.
+    ``"windows.mftscan.MFTScan"``.
     """
     initialize_vol3()
 

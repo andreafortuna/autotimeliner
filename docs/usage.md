@@ -99,6 +99,8 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | Flag | Description |
 |---|---|
 | `--use-mactime` | Legacy mode: write body files and call `mactime` (requires SleuthKit) |
+| `--offline` | Never download symbol packs; fail with instructions if missing |
+| `--symbols-dir DIR` | Directory holding Volatility3 symbol packs |
 | `--hash` | Record the image SHA-256 in the run manifest (reads the whole image) |
 | `--no-dedup` | Keep duplicate events from multiple plugins instead of merging them with all sources listed |
 | `--include-untimed` | Merge untimed context records into the timeline (sorted last) instead of a separate `-context.csv` file |
@@ -296,3 +298,15 @@ record counts and durations, failures, collected/anchored/deduplicated/final
 counts, timeframe, timeline and context counts, output files, command line,
 UTC start/end times and exit status. Symbol directory and state are included
 when present.
+
+
+## Offline and Symbol Packs
+
+Symbol packs are downloaded only for the OS family being analysed when it
+is known (`--os-hint`); without a hint, probing may need all three. With
+`--offline` nothing is ever downloaded: a missing pack fails immediately
+with instructions, which is the mode for air-gapped analysis stations.
+Prepare a station by running once with network access, or copy a prepared
+symbols directory and point `--symbols-dir` at it. Downloaded archives are
+extracted with path-traversal and symlink checks, and their SHA-256 and
+size are recorded in the symbol state and the run manifest.

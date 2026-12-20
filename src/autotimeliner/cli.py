@@ -24,8 +24,9 @@ from autotimeliner.timeliner import create_timeline
 from autotimeliner.exporter import export_csv, export_mactime
 from autotimeliner.manifest import build_manifest, sha256_file, write_manifest
 from autotimeliner.vol3_runner import (
-    DEFAULT_SYMBOLS_DIR,
     _read_symbol_state,
+    configure_symbols,
+    effective_symbols_dir,
     identify_memory_profile,
 )
 
@@ -187,11 +188,26 @@ def process_image(
     include_untimed: bool = False,
     dedup: bool = True,
     hash_image: bool = False,
+    offline: bool = False,
+    symbols_dir: Optional[Path] = None,
 ) -> int:
     """Process one image. Returns 0 on success, 2 on partial success
     (some plugins failed but output was written), 1 on failure."""
     log = logging.getLogger(__name__)
     started_at = datetime.now(timezone.utc)
+    # Targeted symbol packs: with an OS hint only that family is needed;
+    # without one, probing may need any of them.
+    _hint_family = {"windows": "windows", "linux": "linux",
+                    "macos": "mac", "mac": "mac"}.get(
+        _normalize_os_family(os_hint)
+    )
+    configure_symbols(
+        symbols_dir,
+        offline=offline,
+        families=[_hint_family] if _hint_family else None,
+    )
+    if offline:
+        log.info("Offline mode: no symbol downloads will be attempted")
     out_path = output or image_path.parent / (image_path.name + "-timeline.csv")
 
     log.info("=" * 70)
@@ -501,8 +517,8 @@ def process_image(
         outputs=outputs,
         status=status,
         image_sha256=image_sha256,
-        symbols_dir=DEFAULT_SYMBOLS_DIR,
-        symbols_state=_read_symbol_state(DEFAULT_SYMBOLS_DIR),
+        symbols_dir=effective_symbols_dir(),
+        symbols_state=_read_symbol_state(effective_symbols_dir()),
     )
     manifest_file = write_manifest(manifest, out_path)
     log.log(SUCCESS_LEVEL, "Run manifest saved to: %s", manifest_file)
@@ -631,6 +647,20 @@ def main() -> None:
         help="Legacy mode: use the external mactime binary (requires SleuthKit)",
     )
     parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Never download symbol packs; fail with instructions if the "
+             "needed pack is not already installed (air-gapped stations)",
+    )
+    parser.add_argument(
+        "--symbols-dir",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help="Directory holding Volatility3 symbol packs "
+             "(default: ~/.cache/autotimeliner/volatility3/symbols)",
+    )
+    parser.add_argument(
         "--hash",
         action="store_true",
         help="Compute the SHA-256 of the memory image and record it in the "
@@ -711,6 +741,8 @@ def main() -> None:
                 include_untimed=args.include_untimed,
                 dedup=not args.no_dedup,
                 hash_image=args.hash,
+                offline=args.offline,
+                symbols_dir=args.symbols_dir,
             )
         except Exception as exc:  # noqa: BLE001
             # One bad image must not stop the batch.

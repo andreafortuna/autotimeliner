@@ -132,6 +132,8 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | `--with-handles` | Enable handle scanning (many records) |
 | `--with-envars` | Enable environment variables extraction |
 | `--use-mactime` | Legacy mode: use external `mactime` binary |
+| `--offline` | Never download symbol packs; fail with instructions if missing |
+| `--symbols-dir DIR` | Directory holding Volatility3 symbol packs |
 | `--hash` | Record the image SHA-256 in the run manifest (reads the whole image) |
 | `--no-dedup` | Keep duplicate events from multiple plugins instead of merging them with all sources listed |
 | `--include-untimed` | Merge untimed context records into the timeline (sorted last) instead of a separate `-context.csv` file |

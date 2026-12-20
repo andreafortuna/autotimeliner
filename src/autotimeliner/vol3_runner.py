@@ -18,6 +18,7 @@ Key design decisions
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -71,6 +72,36 @@ SYMBOL_TABLE_URLS: dict[str, str] = {
 }
 
 DEFAULT_SYMBOLS_DIR = Path.home() / ".cache" / "autotimeliner" / "volatility3" / "symbols"
+
+
+class SymbolTablesUnavailable(RuntimeError):
+    """Required symbol packs are missing and cannot be downloaded."""
+
+
+# Symbol handling configuration, set by the CLI before identification.
+_symbol_config: dict[str, Any] = {
+    "symbols_dir": None,
+    "offline": False,
+    "families": None,
+}
+
+
+def configure_symbols(
+    symbols_dir: str | Path | None = None,
+    *,
+    offline: bool = False,
+    families: list[str] | None = None,
+) -> None:
+    """Configure symbol directory, offline mode and targeted families."""
+    _symbol_config.update({
+        "symbols_dir": Path(symbols_dir) if symbols_dir else None,
+        "offline": offline,
+        "families": list(families) if families else None,
+    })
+
+
+def effective_symbols_dir() -> Path:
+    return _symbol_config["symbols_dir"] or DEFAULT_SYMBOLS_DIR
 PROFILE_CACHE_PATH = Path.home() / ".cache" / "autotimeliner" / "volatility3" / ".autotimeliner_profile_cache.json"
 
 
@@ -184,20 +215,67 @@ def _write_symbol_state(symbols_dir: Path, state: dict[str, Any]) -> None:
         raise
 
 
-def ensure_symbol_tables(symbols_dir: str | Path | None = None) -> Path:
+def _safe_extract_zip(archive_path: Path, target_dir: Path) -> None:
+    """Extract a zip, rejecting path traversal and symlink members.
+
+    Symbol archives come from the network; a compromised or substituted
+    archive must not write outside the symbols directory.
+    """
+    target_root = target_dir.resolve()
+    with zipfile.ZipFile(archive_path, "r") as zip_ref:
+        for member in zip_ref.infolist():
+            name = member.filename
+            mode = (member.external_attr >> 16) & 0o170000
+            if mode == 0o120000:
+                raise SymbolTablesUnavailable(
+                    f"Refusing symbol archive {archive_path.name}: "
+                    f"symlink member {name!r}"
+                )
+            destination = (target_root / name).resolve()
+            if destination != target_root and target_root not in destination.parents:
+                raise SymbolTablesUnavailable(
+                    f"Refusing symbol archive {archive_path.name}: "
+                    f"member escapes target directory: {name!r}"
+                )
+        zip_ref.extractall(target_root)
+
+
+def ensure_symbol_tables(
+    symbols_dir: str | Path | None = None,
+    *,
+    families: list[str] | None = None,
+    offline: bool = False,
+) -> Path:
     """Ensure Volatility3 symbol tables are available locally.
 
-    Downloads and extracts Windows/macOS/Linux symbol archives from the
-    Volatility Foundation mirror into ``symbols_dir`` (default:
+    Downloads and extracts symbol archives from the Volatility Foundation
+    mirror into ``symbols_dir`` (default:
     ``~/.cache/autotimeliner/volatility3/symbols``).
+
+    ``families`` restricts work to the packs actually needed (for example
+    only ``windows`` when the OS is known); ``None`` means all packs.
+    With ``offline=True`` nothing is downloaded: missing packs raise
+    :class:`SymbolTablesUnavailable` with instructions instead of touching
+    the network, which is the mode for air-gapped analysis stations.
     """
-    target_dir = Path(symbols_dir) if symbols_dir else DEFAULT_SYMBOLS_DIR
+    target_dir = Path(symbols_dir) if symbols_dir else effective_symbols_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
+
+    if families:
+        unknown = [f for f in families if f not in SYMBOL_TABLE_URLS]
+        if unknown:
+            raise ValueError(
+                f"Unknown symbol families: {', '.join(unknown)} "
+                f"(known: {', '.join(SYMBOL_TABLE_URLS)})"
+            )
+        wanted = {f: SYMBOL_TABLE_URLS[f] for f in families}
+    else:
+        wanted = SYMBOL_TABLE_URLS
 
     state = _read_symbol_state(target_dir)
     updated_state = dict(state)
 
-    for family, url in SYMBOL_TABLE_URLS.items():
+    for family, url in wanted.items():
         archive_name = f"{family}.zip"
         archive_path = target_dir / archive_name
         family_state = state.get(family, {}) if isinstance(state.get(family), dict) else {}
@@ -205,17 +283,28 @@ def ensure_symbol_tables(symbols_dir: str | Path | None = None) -> Path:
         if family_state.get("source") == url and family_state.get("installed") is True:
             continue
 
+        if offline:
+            raise SymbolTablesUnavailable(
+                f"Offline mode: {family} symbol pack is not installed in "
+                f"{target_dir}. Install it once on a connected machine "
+                f"(run without --offline) or copy a prepared symbols "
+                f"directory there, then retry."
+            )
+
         log.info("Downloading Volatility3 symbols: %s", url)
         with urllib.request.urlopen(url) as response, archive_path.open("wb") as out_file:
             shutil.copyfileobj(response, out_file)
 
+        archive_bytes = archive_path.read_bytes()
+        archive_sha256 = hashlib.sha256(archive_bytes).hexdigest()
         log.info("Installing Volatility3 symbols for %s", family)
-        with zipfile.ZipFile(archive_path, "r") as zip_ref:
-            zip_ref.extractall(target_dir)
+        _safe_extract_zip(archive_path, target_dir)
 
         updated_state[family] = {
             "source": url,
             "archive": archive_name,
+            "archive_sha256": archive_sha256,
+            "archive_size_bytes": len(archive_bytes),
             "installed": True,
         }
 
@@ -352,7 +441,11 @@ def initialize_vol3() -> None:
     framework.require_interface_version(2, 0, 0)
 
     # Ensure symbol packs are present and available to Volatility3
-    symbols_dir = ensure_symbol_tables()
+    symbols_dir = ensure_symbol_tables(
+        _symbol_config["symbols_dir"],
+        families=_symbol_config["families"],
+        offline=_symbol_config["offline"],
+    )
     symbol_path = str(symbols_dir)
     if hasattr(constants, "SYMBOL_BASEPATHS") and symbol_path not in constants.SYMBOL_BASEPATHS:
         constants.SYMBOL_BASEPATHS = [symbol_path, *list(constants.SYMBOL_BASEPATHS)]

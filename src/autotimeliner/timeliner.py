@@ -16,6 +16,7 @@ the fields expected by exporter.py.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -32,9 +33,27 @@ SUCCESS_LEVEL = 25
 # Data model
 # ---------------------------------------------------------------------------
 
+# Timestamp semantics. ``timestamp_type`` says what the timestamp means,
+# ``timestamp_quality`` how much it can be trusted as an event time:
+# native (reported by the plugin), inferred (derived, e.g. anchored to a
+# process creation time), none (no usable timestamp; epoch placeholder).
+TIMESTAMP_TYPES = (
+    "created", "modified", "accessed", "changed", "started", "exited",
+    "connected", "last_write", "loaded", "executed", "unknown",
+)
+TIMESTAMP_QUALITIES = ("native", "inferred", "none")
+
+
 @dataclass
 class TimelineRecord:
-    """A single forensic event with its associated UTC timestamp."""
+    """A single forensic event with its associated UTC timestamp.
+
+    Structured entity fields (pid, process, path, ...) carry the facts that
+    used to be packed into description/detail strings, so downstream
+    filtering, deduplication and export do not need to re-parse text.
+    ``raw`` keeps the original plugin row for structured exporters; it is
+    not written to CSV.
+    """
 
     timestamp: datetime          # always UTC
     source: str                  # e.g. "timeliner", "mftscan", "shellbags"
@@ -45,6 +64,48 @@ class TimelineRecord:
     gid: str = "0"
     size: int = 0
     mode: str = "----------"
+    timestamp_type: str = "unknown"
+    timestamp_quality: str = "native"
+    pid: str = ""
+    ppid: str = ""
+    process: str = ""
+    path: str = ""
+    user: str = ""
+    local_addr: str = ""
+    foreign_addr: str = ""
+    offset: str = ""
+    sources: list[str] = field(default_factory=list)
+    raw: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.sources:
+            self.sources = [self.source]
+
+    @property
+    def entity_key(self) -> str:
+        """Stable identity of the entity the event is about."""
+        parts = [
+            self.pid, self.process, self.path, self.user,
+            self.local_addr, self.foreign_addr, self.offset, self.inode,
+        ]
+        key = "|".join(part for part in parts if part and part != "0")
+        return key or self.description
+
+    @property
+    def event_id(self) -> str:
+        """Deterministic event identity, stable across runs on one image.
+
+        The source plugin is deliberately excluded: the same fact observed
+        by two plugins (e.g. timeliner and psscan) gets the same event_id,
+        which is what deduplication and corroboration build on.
+        """
+        canonical = "|".join([
+            self.timestamp.isoformat(),
+            self.timestamp_type,
+            self.entity_key,
+            self.description,
+        ])
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
 # ---------------------------------------------------------------------------
@@ -65,6 +126,11 @@ def _to_utc(value: Any) -> Optional[datetime]:
         return datetime.fromtimestamp(float(value), tz=timezone.utc)
     except (TypeError, ValueError, OSError):
         return None
+
+
+def _raw(row: dict) -> dict[str, str]:
+    """Original plugin row as plain strings, for structured exporters."""
+    return {str(k): "" if v is None else str(v) for k, v in row.items()}
 
 
 def _progress(label: str) -> Callable[[float, str], None]:
@@ -112,7 +178,13 @@ def collect_timeliner(image_path: str | Path) -> list[TimelineRecord]:
         plugin_name = str(row.get("Plugin", "timeliner"))
         description = str(row.get("Description", ""))
 
-        for ts_col in ("Created Date", "Modified Date", "Accessed Date", "Changed Date"):
+        ts_types = {
+            "Created Date": "created",
+            "Modified Date": "modified",
+            "Accessed Date": "accessed",
+            "Changed Date": "changed",
+        }
+        for ts_col, ts_type in ts_types.items():
             ts = _to_utc(row.get(ts_col))
             if ts is None:
                 continue
@@ -121,6 +193,8 @@ def collect_timeliner(image_path: str | Path) -> list[TimelineRecord]:
                 source=f"timeliner/{plugin_name}",
                 description=description,
                 detail=f"{ts_col}: {ts.isoformat()}",
+                timestamp_type=ts_type,
+                raw=_raw(row),
             ))
 
     log.log(SUCCESS_LEVEL, "Timeliner scan complete: %d records collected", len(records))
@@ -154,7 +228,13 @@ def collect_mftscan(image_path: str | Path) -> list[TimelineRecord]:
         size = int(row.get("Size", 0) or 0)
         ftype = str(row.get("Type", ""))
 
-        for ts_col in ("Created Date", "Modified Date", "Accessed Date", "Changed Date"):
+        ts_types = {
+            "Created Date": "created",
+            "Modified Date": "modified",
+            "Accessed Date": "accessed",
+            "Changed Date": "changed",
+        }
+        for ts_col, ts_type in ts_types.items():
             ts = _to_utc(row.get(ts_col))
             if ts is None:
                 continue
@@ -165,6 +245,9 @@ def collect_mftscan(image_path: str | Path) -> list[TimelineRecord]:
                 detail=f"{ts_col} | type={ftype}",
                 inode=inode,
                 size=size,
+                timestamp_type=ts_type,
+                path=filename,
+                raw=_raw(row),
             ))
 
     log.log(SUCCESS_LEVEL, "MFT scan complete: %d records collected", len(records))
@@ -195,7 +278,12 @@ def collect_shellbags(image_path: str | Path) -> list[TimelineRecord]:
         path = str(row.get("Path", ""))
         user = str(row.get("User", ""))
 
-        for ts_col in ("Last Write Time", "Last Accessed", "Modified Date"):
+        ts_types = {
+            "Last Write Time": "last_write",
+            "Last Accessed": "accessed",
+            "Modified Date": "modified",
+        }
+        for ts_col, ts_type in ts_types.items():
             ts = _to_utc(row.get(ts_col))
             if ts is None:
                 continue
@@ -204,6 +292,10 @@ def collect_shellbags(image_path: str | Path) -> list[TimelineRecord]:
                 source="shellbags",
                 description=path,
                 detail=f"user={user} | {ts_col}",
+                timestamp_type=ts_type,
+                path=path,
+                user=user,
+                raw=_raw(row),
             ))
 
     log.log(SUCCESS_LEVEL, "ShellBags scan complete: %d records collected", len(records))
@@ -236,7 +328,10 @@ def collect_psscan(image_path: str | Path) -> list[TimelineRecord]:
         name = str(row.get("ImageFileName", ""))
         offset = str(row.get("Offset", ""))
 
-        for ts_col, event_type in [("CreateTime", "Process Created"), ("ExitTime", "Process Exited")]:
+        for ts_col, event_type, ts_type in [
+            ("CreateTime", "Process Created", "started"),
+            ("ExitTime", "Process Exited", "exited"),
+        ]:
             ts = _to_utc(row.get(ts_col))
             if ts is None:
                 continue
@@ -245,6 +340,12 @@ def collect_psscan(image_path: str | Path) -> list[TimelineRecord]:
                 source="psscan",
                 description=f"{event_type}: {name}",
                 detail=f"PID={pid} PPID={ppid} Offset={offset}",
+                timestamp_type=ts_type,
+                pid=pid,
+                ppid=ppid,
+                process=name,
+                offset=offset,
+                raw=_raw(row),
             ))
 
     log.log(SUCCESS_LEVEL, "PsScan complete: %d records collected", len(records))
@@ -290,6 +391,10 @@ def collect_cmdline(image_path: str | Path) -> list[TimelineRecord]:
             source="cmdline",
             description=f"Command Line: {process}",
             detail=f"PID={pid} Args={args}",
+            timestamp_quality="none",
+            pid=pid,
+            process=process,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "CmdLine complete: %d records collected", len(records))
@@ -337,6 +442,12 @@ def collect_netscan(image_path: str | Path) -> list[TimelineRecord]:
             source="netscan",
             description=f"Network {proto} {state}: {conn_desc}",
             detail=f"PID={pid} Owner={owner}",
+            timestamp_type="connected",
+            pid=pid,
+            process=owner,
+            local_addr=f"{local_addr}:{local_port}",
+            foreign_addr=f"{foreign_addr}:{foreign_port}",
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "NetScan complete: %d records collected", len(records))
@@ -379,6 +490,10 @@ def collect_userassist(image_path: str | Path) -> list[TimelineRecord]:
             source="userassist",
             description=f"Program Executed: {value_name}",
             detail=f"Path={path} Count={count} Focus={focus}",
+            timestamp_type="executed",
+            process=value_name,
+            path=path,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "UserAssist complete: %d records collected", len(records))
@@ -424,6 +539,12 @@ def collect_dlllist(image_path: str | Path) -> list[TimelineRecord]:
             description=f"DLL Loaded: {dll_name}",
             detail=f"Process={process} PID={pid} Path={dll_path} Base={base}",
             size=int(size) if size else 0,
+            timestamp_type="loaded",
+            pid=pid,
+            process=process,
+            path=dll_path,
+            offset=base,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "DllList complete: %d records collected", len(records))
@@ -469,6 +590,11 @@ def collect_svcscan(image_path: str | Path) -> list[TimelineRecord]:
             source="svcscan",
             description=f"Service: {name} ({display})",
             detail=f"State={state} Start={start} PID={pid} Type={svc_type} Binary={binary}",
+            timestamp_quality="none",
+            pid=pid,
+            process=name,
+            path=binary,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "SvcScan complete: %d records collected", len(records))
@@ -511,6 +637,10 @@ def collect_filescan(image_path: str | Path) -> list[TimelineRecord]:
             source="filescan",
             description=f"Open File: {name}",
             detail=f"Offset={offset}",
+            timestamp_quality="none",
+            path=name,
+            offset=offset,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "FileScan complete: %d records collected", len(records))
@@ -553,6 +683,11 @@ def collect_malfind(image_path: str | Path) -> list[TimelineRecord]:
             source="malfind",
             description=f"⚠️ Suspicious Memory: {process}",
             detail=f"PID={pid} VPN={start_vpn}-{end_vpn} Protection={protection} Tag={tag}",
+            timestamp_quality="none",
+            pid=pid,
+            process=process,
+            offset=str(start_vpn),
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "Malfind complete: %d records collected", len(records))
@@ -597,6 +732,11 @@ def collect_handles(image_path: str | Path) -> list[TimelineRecord]:
             source="handles",
             description=f"Handle ({handle_type}): {name}",
             detail=f"Process={process} PID={pid} Access={granted_access}",
+            timestamp_quality="none",
+            pid=pid,
+            process=process,
+            path=name,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "Handles complete: %d records collected", len(records))
@@ -643,6 +783,10 @@ def collect_envars(image_path: str | Path) -> list[TimelineRecord]:
             source="envars",
             description=f"Environment: {variable}",
             detail=f"Process={process} PID={pid} Value={value[:200]}",  # Truncate long values
+            timestamp_quality="none",
+            pid=pid,
+            process=process,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "Envars complete: %d records collected", len(records))
@@ -669,10 +813,10 @@ def collect_linux_pslist(image_path: str | Path) -> list[TimelineRecord]:
         ppid = str(row.get("PPID", ""))
         name = str(row.get("COMM") or row.get("Name") or row.get("Process") or "")
 
-        for ts_col, event_type in [
-            ("Start Time", "Process Started"),
-            ("Create Time", "Process Started"),
-            ("Exit Time", "Process Exited"),
+        for ts_col, event_type, ts_type in [
+            ("Start Time", "Process Started", "started"),
+            ("Create Time", "Process Started", "started"),
+            ("Exit Time", "Process Exited", "exited"),
         ]:
             ts = _to_utc(row.get(ts_col))
             if ts is None:
@@ -682,6 +826,11 @@ def collect_linux_pslist(image_path: str | Path) -> list[TimelineRecord]:
                 source="linux.pslist",
                 description=f"{event_type}: {name}",
                 detail=f"PID={pid} PPID={ppid}",
+                timestamp_type=ts_type,
+                pid=pid,
+                ppid=ppid,
+                process=name,
+                raw=_raw(row),
             ))
 
     log.log(SUCCESS_LEVEL, "Linux PsList complete: %d records collected", len(records))
@@ -721,6 +870,11 @@ def collect_linux_bash(image_path: str | Path) -> list[TimelineRecord]:
             source="linux.bash",
             description="Shell Command Executed",
             detail=f"PID={pid} Task={task} Command={command}",
+            timestamp_type="executed" if ts else "unknown",
+            timestamp_quality="native" if ts else "none",
+            pid=pid,
+            process=task,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "Linux bash complete: %d records collected", len(records))
@@ -754,6 +908,11 @@ def collect_linux_lsof(image_path: str | Path) -> list[TimelineRecord]:
             source="linux.lsof",
             description=f"Open File: {path}",
             detail=f"Process={process} PID={pid} FD={fd}",
+            timestamp_quality="none",
+            pid=pid,
+            process=process,
+            path=path,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "Linux Lsof complete: %d records collected", len(records))
@@ -780,10 +939,10 @@ def collect_mac_pslist(image_path: str | Path) -> list[TimelineRecord]:
         ppid = str(row.get("PPID", ""))
         name = str(row.get("COMM") or row.get("Name") or row.get("Process") or "")
 
-        for ts_col, event_type in [
-            ("Start Time", "Process Started"),
-            ("Create Time", "Process Started"),
-            ("Exit Time", "Process Exited"),
+        for ts_col, event_type, ts_type in [
+            ("Start Time", "Process Started", "started"),
+            ("Create Time", "Process Started", "started"),
+            ("Exit Time", "Process Exited", "exited"),
         ]:
             ts = _to_utc(row.get(ts_col))
             if ts is None:
@@ -793,6 +952,11 @@ def collect_mac_pslist(image_path: str | Path) -> list[TimelineRecord]:
                 source="mac.pslist",
                 description=f"{event_type}: {name}",
                 detail=f"PID={pid} PPID={ppid}",
+                timestamp_type=ts_type,
+                pid=pid,
+                ppid=ppid,
+                process=name,
+                raw=_raw(row),
             ))
 
     log.log(SUCCESS_LEVEL, "macOS PsList complete: %d records collected", len(records))
@@ -831,6 +995,11 @@ def collect_mac_bash(image_path: str | Path) -> list[TimelineRecord]:
             source="mac.bash",
             description="Shell Command Executed",
             detail=f"PID={pid} Process={process} Command={command}",
+            timestamp_type="executed" if ts else "unknown",
+            timestamp_quality="native" if ts else "none",
+            pid=pid,
+            process=process,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "macOS bash complete: %d records collected", len(records))
@@ -864,6 +1033,11 @@ def collect_mac_lsof(image_path: str | Path) -> list[TimelineRecord]:
             source="mac.lsof",
             description=f"Open File: {path}",
             detail=f"Process={process} PID={pid} FD={fd}",
+            timestamp_quality="none",
+            pid=pid,
+            process=process,
+            path=path,
+            raw=_raw(row),
         ))
 
     log.log(SUCCESS_LEVEL, "macOS Lsof complete: %d records collected", len(records))

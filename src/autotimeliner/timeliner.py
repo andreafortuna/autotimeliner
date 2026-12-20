@@ -74,6 +74,7 @@ class TimelineRecord:
     local_addr: str = ""
     foreign_addr: str = ""
     offset: str = ""
+    anchored_to: str = ""        # event_id of the anchoring event, if inferred
     sources: list[str] = field(default_factory=list)
     raw: dict[str, str] = field(default_factory=dict)
 
@@ -1045,6 +1046,65 @@ def collect_mac_lsof(image_path: str | Path) -> list[TimelineRecord]:
 
 
 # ---------------------------------------------------------------------------
+# Anchoring untimed records
+# ---------------------------------------------------------------------------
+
+def anchor_untimed_records(records: list[TimelineRecord]) -> int:
+    """Anchor process-bound untimed records to their process start time.
+
+    Records with ``timestamp_quality="none"`` and a PID (cmdline, malfind,
+    dlllist without LoadTime, handles, envars, lsof, ...) inherit the
+    creation time of their process when a native process-start record for
+    the same PID is present. Anchored records become
+    ``timestamp_quality="inferred"`` and reference the anchoring event.
+
+    PID reuse is handled conservatively: when several distinct processes
+    share a PID, only an exact PID+process-name match anchors; an ambiguous
+    PID-only match is left untimed rather than guessed.
+
+    Returns the number of records anchored. Mutates records in place.
+    """
+    starts_by_pid_process: dict[tuple[str, str], TimelineRecord] = {}
+    starts_by_pid: dict[str, list[TimelineRecord]] = {}
+    for rec in records:
+        if (
+            rec.timestamp_quality == "native"
+            and rec.timestamp_type in ("started", "created")
+            and rec.pid
+            and rec.process
+        ):
+            key = (rec.pid, rec.process.lower())
+            existing = starts_by_pid_process.get(key)
+            if existing is None or rec.timestamp < existing.timestamp:
+                starts_by_pid_process[key] = rec
+            starts_by_pid.setdefault(rec.pid, []).append(rec)
+
+    anchored = 0
+    for rec in records:
+        if rec.timestamp_quality != "none" or not rec.pid:
+            continue
+        anchor = None
+        if rec.process:
+            anchor = starts_by_pid_process.get((rec.pid, rec.process.lower()))
+        if anchor is None:
+            candidates = starts_by_pid.get(rec.pid, [])
+            distinct = {(c.process.lower(), c.timestamp) for c in candidates}
+            if len(distinct) == 1:
+                anchor = candidates[0]
+        if anchor is None:
+            continue
+        rec.timestamp = anchor.timestamp
+        rec.timestamp_quality = "inferred"
+        rec.anchored_to = anchor.event_id
+        rec.detail = (
+            f"{rec.detail} | timestamp inferred from process start "
+            f"(event {anchor.event_id})"
+        ).strip(" |")
+        anchored += 1
+    return anchored
+
+
+# ---------------------------------------------------------------------------
 # Main facade
 # ---------------------------------------------------------------------------
 
@@ -1146,7 +1206,11 @@ def create_timeline(
         records.extend(phase_records)
         scan_phases.append(f"{label}: {len(phase_records)} records")
 
-    records.sort(key=lambda r: r.timestamp)
+    anchored = anchor_untimed_records(records)
+    if anchored:
+        log.info("Anchored %d untimed records to process start times", anchored)
+    # Untimed records sort last: they are context, not timeline events.
+    records.sort(key=lambda r: (r.timestamp_quality == "none", r.timestamp))
 
     log.info("=" * 70)
     log.info("Scan Summary:")

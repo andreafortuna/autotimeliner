@@ -152,6 +152,11 @@ def _output_for_image(
     return output / f"{image_path.name}-timeline.csv"
 
 
+def _context_path(out_path: Path) -> Path:
+    """Context file for untimed records, next to the timeline output."""
+    return out_path.with_name(out_path.stem + "-context.csv")
+
+
 def process_image(
     image_path: Path,
     timeframe: Optional[str],
@@ -172,6 +177,7 @@ def process_image(
     with_envars: bool,
     os_hint: Optional[str] = None,
     sanitize: bool = True,
+    include_untimed: bool = False,
 ) -> int:
     """Process one image. Returns 0 on success, 2 on partial success
     (some plugins failed but output was written), 1 on failure."""
@@ -391,28 +397,58 @@ def process_image(
             "; ".join(f"{label} ({error})" for label, error in failures),
         )
 
-    if not records:
+    # Untimed records are context, not timeline events: they go to a
+    # separate file unless --include-untimed merges them at the end.
+    # Anchoring to process start times already happened in create_timeline.
+    if include_untimed:
+        timeline_records = sorted(
+            records,
+            key=lambda r: (r.timestamp_quality == "none", r.timestamp),
+        )
+        context_records = []
+    else:
+        timeline_records = [r for r in records if r.timestamp_quality != "none"]
+        context_records = [r for r in records if r.timestamp_quality == "none"]
+
+    if context_records:
+        context_path = _context_path(out_path)
+        export_csv(context_records, context_path, sanitize=sanitize)
+        log.log(
+            SUCCESS_LEVEL,
+            "%d untimed context records saved to: %s",
+            len(context_records),
+            context_path,
+        )
+
+    if not timeline_records:
         # Still write a header-only output so "ran and found nothing" is
         # distinguishable from "never ran".
         log.warning(
-            "No records collected - verify Volatility support/symbols for this %s memory image. "
+            "No timeline records collected - verify Volatility support/symbols for this %s memory image. "
             "Writing header-only output to %s",
             effective_os_family,
             out_path,
         )
         if use_mactime:
-            export_mactime(records, out_path, timeframe, sanitize=sanitize)
+            export_mactime(timeline_records, out_path, timeframe, sanitize=sanitize)
         else:
-            export_csv(records, out_path, timeframe, sanitize=sanitize)
-        return 1 if failures else 0
+            export_csv(timeline_records, out_path, timeframe, sanitize=sanitize)
+        if failures and not context_records:
+            return 1
+        return 2 if failures else 0
 
-    log.log(SUCCESS_LEVEL, "%d records collected. Writing output...", len(records))
+    log.log(
+        SUCCESS_LEVEL,
+        "%d timeline records collected (%d untimed context). Writing output...",
+        len(timeline_records),
+        len(context_records),
+    )
 
     if use_mactime:
         log.info("Legacy mode enabled: using external mactime binary")
-        result = export_mactime(records, out_path, timeframe, sanitize=sanitize)
+        result = export_mactime(timeline_records, out_path, timeframe, sanitize=sanitize)
     else:
-        result = export_csv(records, out_path, timeframe, sanitize=sanitize)
+        result = export_csv(timeline_records, out_path, timeframe, sanitize=sanitize)
 
     log.log(SUCCESS_LEVEL, "Timeline saved to: %s", result)
     return 2 if failures else 0
@@ -540,6 +576,12 @@ def main() -> None:
         help="Legacy mode: use the external mactime binary (requires SleuthKit)",
     )
     parser.add_argument(
+        "--include-untimed",
+        action="store_true",
+        help="Merge untimed context records into the timeline (sorted last) "
+             "instead of writing them to a separate -context.csv file",
+    )
+    parser.add_argument(
         "--no-sanitize",
         action="store_true",
         help="Disable CSV injection sanitization. WARNING: evidence strings "
@@ -599,6 +641,7 @@ def main() -> None:
                 with_envars=args.with_envars,
                 os_hint=args.os_hint,
                 sanitize=not args.no_sanitize,
+                include_untimed=args.include_untimed,
             )
         except Exception as exc:  # noqa: BLE001
             # One bad image must not stop the batch.

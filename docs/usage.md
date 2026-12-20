@@ -99,6 +99,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | Flag | Description |
 |---|---|
 | `--use-mactime` | Legacy mode: write body files and call `mactime` (requires SleuthKit) |
+| `--include-untimed` | Merge untimed context records into the timeline (sorted last) instead of a separate `-context.csv` file |
 | `--no-sanitize` | Disable CSV injection sanitization (byte-exact values; spreadsheet formula risk) |
 | `-v`, `--verbose` | Show debug-level output |
 | `--version` | Print version string and exit |
@@ -236,6 +237,7 @@ The CSV file contains these columns:
 | `Path` / `User` | File path and user where applicable |
 | `Local Address` / `Foreign Address` | Network endpoints where applicable |
 | `Offset` | Memory offset where applicable |
+| `Anchored To` | Event ID of the process-start event an inferred timestamp was anchored to |
 
 CSV schema v2: canonical columns are appended after the original nine
 columns, so existing positional parsers keep working.
@@ -249,8 +251,8 @@ Timestamp (UTC),Source,Description,Detail,Inode,UID,GID,Size,Mode
 2023-10-18T09:14:25+00:00,timeliner/pslist,cmd.exe (PID 1234),Created Date: 2023-10-18T09:14:25+00:00,0,0,0,0,----------
 2023-10-18T09:14:26+00:00,psscan,Process Created: powershell.exe,PID=5678 PPID=1234 Offset=0x1a2b3c4d,0,0,0,0,----------
 2023-10-18T09:14:30+00:00,netscan,Network TCP ESTABLISHED: 192.168.1.100:49876 → 185.123.45.67:443,PID=5678 Owner=powershell.exe,0,0,0,0,----------
-1970-01-01T00:00:00+00:00,malfind,⚠️ Suspicious Memory: svchost.exe,PID=2468 VPN=0x7ff00000-0x7ff10000 Protection=PAGE_EXECUTE_READWRITE,0,0,0,0,----------
-1970-01-01T00:00:00+00:00,svcscan,Service: MaliciousSvc (Malicious Service),State=Running Start=Auto PID=9999 Binary=C:\Temp\malware.exe,0,0,0,0,----------
+2023-10-18T09:14:10+00:00,malfind,⚠️ Suspicious Memory: svchost.exe,PID=2468 VPN=0x7ff00000-0x7ff10000 Protection=PAGE_EXECUTE_READWRITE,0,0,0,0,----------
+2023-10-18T09:14:10+00:00,svcscan,Service: MaliciousSvc (Malicious Service),State=Running Start=Auto PID=9999 Binary=C:\Temp\malware.exe,0,0,0,0,----------
 ```
 
 > **CSV injection**: text cells that a spreadsheet could execute as a
@@ -259,7 +261,16 @@ Timestamp (UTC),Source,Description,Detail,Inode,UID,GID,Size,Mode
 > evidence strings come from a possibly compromised image. Pass
 > `--no-sanitize` only for pipelines that need byte-exact values.
 
-> **Note**: Records from plugins without native timestamps (cmdline, svcscan, filescan, malfind, handles, envars) use `1970-01-01T00:00:00` as a placeholder. These records are still forensically valuable for context.
+> **Note**: Records from plugins without native timestamps (cmdline,
+> svcscan, filescan, malfind, handles, envars, lsof) are anchored to their
+> process creation time when a matching process-start record exists
+> (PID + process name; ambiguous PID reuse is never guessed) and marked
+> `Timestamp Quality = inferred` with the anchoring event in `Anchored To`.
+> Records that cannot be anchored are written to a separate
+> `<output>-context.csv` file with `Timestamp Quality = none`, instead of
+> appearing in the timeline at epoch 1970. `--include-untimed` merges them
+> into the timeline, sorted last. Timeframe filtering applies to native and
+> inferred timestamps; the context file is never timeframe-filtered.
 
 ---
 

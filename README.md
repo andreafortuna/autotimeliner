@@ -132,6 +132,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | `--with-handles` | Enable handle scanning (many records) |
 | `--with-envars` | Enable environment variables extraction |
 | `--use-mactime` | Legacy mode: use external `mactime` binary |
+| `--include-untimed` | Merge untimed context records into the timeline (sorted last) instead of a separate `-context.csv` file |
 | `--no-sanitize` | Disable CSV injection sanitization (byte-exact values; spreadsheet formula risk) |
 | `-v`, `--verbose` | Enable debug logging |
 | `--version` | Print version and exit |
@@ -228,6 +229,7 @@ The output CSV has the following columns:
 | `Path` / `User` | File path and user where applicable |
 | `Local Address` / `Foreign Address` | Network endpoints where applicable |
 | `Offset` | Memory offset where applicable |
+| `Anchored To` | Event ID of the process-start event an inferred timestamp was anchored to |
 
 CSV schema v2: the canonical columns above are appended after the original
 nine, so existing positional parsers keep working.
@@ -294,3 +296,10 @@ MIT — see [LICENSE](LICENSE).
 ## Author
 
 Andrea Fortuna — [andrea@andreafortuna.org](mailto:andrea@andreafortuna.org) — [andreafortuna.org](https://andreafortuna.org)
+
+
+Records without a native timestamp (cmdline, malfind, svcscan, filescan,
+handles, envars, lsof) are anchored to their process creation time when
+available and marked `inferred`; the rest are written to a separate
+`<output>-context.csv` file instead of polluting the timeline with epoch
+1970 timestamps. `--include-untimed` merges them back, sorted last.

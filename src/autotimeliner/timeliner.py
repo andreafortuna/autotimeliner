@@ -896,10 +896,17 @@ def create_timeline(
     run_mac_pslist: bool = True,
     run_mac_bash: bool = True,
     run_mac_lsof: bool = True,
+    failures: Optional[list[tuple[str, str]]] = None,
 ) -> list[TimelineRecord]:
     """Collect and merge timeline records from all selected plugins.
 
     Returns records sorted by timestamp (ascending).
+
+    Each plugin phase is isolated: a collector that raises is logged and
+    skipped, and the remaining plugins still run, so callers always get the
+    partial timeline instead of losing the whole run to one bad plugin.
+    When *failures* is a list, ``(phase label, error message)`` pairs are
+    appended to it so the caller can report partial success.
     """
     records: list[TimelineRecord] = []
     family = (os_family or "unknown").lower()
@@ -954,7 +961,14 @@ def create_timeline(
     scan_phases: list[str] = []
     for phase, (label, collector) in enumerate(plan, start=1):
         log.info("Phase %d/%d: %s", phase, total_phases, label)
-        phase_records = collector(image_path)
+        try:
+            phase_records = collector(image_path)
+        except Exception as exc:  # noqa: BLE001 - isolate plugin failures
+            log.error("Phase %s failed, continuing with remaining plugins: %s", label, exc)
+            if failures is not None:
+                failures.append((label, str(exc)))
+            scan_phases.append(f"{label}: FAILED ({exc})")
+            continue
         records.extend(phase_records)
         scan_phases.append(f"{label}: {len(phase_records)} records")
 

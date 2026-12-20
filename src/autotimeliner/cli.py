@@ -134,6 +134,24 @@ def _normalize_os_family(value: Optional[str]) -> str:
     return _OS_HINT_MAP.get(value.strip().lower(), "unknown")
 
 
+def _output_for_image(
+    image_path: Path,
+    output: Optional[Path],
+    multiple: bool,
+) -> Optional[Path]:
+    """Resolve the output path for one image.
+
+    With a single image, ``-o`` is used as given. With multiple images,
+    ``-o`` is treated as a directory (no ``.csv`` suffix) or as a filename
+    prefix (``.csv`` suffix), so batch outputs never overwrite each other.
+    """
+    if output is None or not multiple:
+        return output
+    if output.suffix.lower() == ".csv":
+        return output.parent / f"{output.stem}-{image_path.name}-timeline.csv"
+    return output / f"{image_path.name}-timeline.csv"
+
+
 def process_image(
     image_path: Path,
     timeframe: Optional[str],
@@ -153,7 +171,10 @@ def process_image(
     with_handles: bool,
     with_envars: bool,
     os_hint: Optional[str] = None,
-) -> None:
+    sanitize: bool = True,
+) -> int:
+    """Process one image. Returns 0 on success, 2 on partial success
+    (some plugins failed but output was written), 1 on failure."""
     log = logging.getLogger(__name__)
     out_path = output or image_path.parent / (image_path.name + "-timeline.csv")
 
@@ -337,6 +358,7 @@ def process_image(
         log.warning("No plugins scheduled for execution with current options")
 
     log.info("Collecting timeline data from Volatility3 plugins...")
+    failures: list[tuple[str, str]] = []
     records = create_timeline(
         image_path=image_path,
         os_family=effective_os_family,
@@ -359,24 +381,41 @@ def process_image(
         run_mac_pslist=run_mac_pslist,
         run_mac_bash=run_mac_bash,
         run_mac_lsof=run_mac_lsof,
+        failures=failures,
     )
 
-    if not records:
+    if failures:
         log.warning(
-            "No records collected - verify Volatility support/symbols for this %s memory image",
-            effective_os_family,
+            "%d plugin phase(s) failed: %s",
+            len(failures),
+            "; ".join(f"{label} ({error})" for label, error in failures),
         )
-        return
+
+    if not records:
+        # Still write a header-only output so "ran and found nothing" is
+        # distinguishable from "never ran".
+        log.warning(
+            "No records collected - verify Volatility support/symbols for this %s memory image. "
+            "Writing header-only output to %s",
+            effective_os_family,
+            out_path,
+        )
+        if use_mactime:
+            export_mactime(records, out_path, timeframe, sanitize=sanitize)
+        else:
+            export_csv(records, out_path, timeframe, sanitize=sanitize)
+        return 1 if failures else 0
 
     log.log(SUCCESS_LEVEL, "%d records collected. Writing output...", len(records))
 
     if use_mactime:
         log.info("Legacy mode enabled: using external mactime binary")
-        result = export_mactime(records, out_path, timeframe)
+        result = export_mactime(records, out_path, timeframe, sanitize=sanitize)
     else:
-        result = export_csv(records, out_path, timeframe)
+        result = export_csv(records, out_path, timeframe, sanitize=sanitize)
 
     log.log(SUCCESS_LEVEL, "Timeline saved to: %s", result)
+    return 2 if failures else 0
 
 
 def main() -> None:
@@ -387,6 +426,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         prog="autotimeliner",
         description="Automagically extract forensic timeline from volatile memory dumps (Volatility3).",
+        epilog=(
+            "Exit codes: 0 = success, 2 = partial success (some plugins or "
+            "images failed but output was written), 1 = failure (no output). "
+            "With multiple images, -o is treated as an output directory, or "
+            "as a filename prefix when it ends in .csv."
+        ),
     )
     parser.add_argument(
         "-f", "--imagefile",
@@ -495,6 +540,14 @@ def main() -> None:
         help="Legacy mode: use the external mactime binary (requires SleuthKit)",
     )
     parser.add_argument(
+        "--no-sanitize",
+        action="store_true",
+        help="Disable CSV injection sanitization. WARNING: evidence strings "
+             "starting with =, +, - or @ will be written byte-exact and could "
+             "execute as spreadsheet formulas. Use only for pipelines that "
+             "need exact values.",
+    )
+    parser.add_argument(
         "-v", "--verbose",
         action="store_true",
         help="Enable verbose/debug output",
@@ -520,13 +573,16 @@ def main() -> None:
         sys.exit(1)
 
     output = Path(args.output) if args.output else None
+    sorted_images = sorted(image_files)
+    multiple = len(sorted_images) > 1
 
-    for image_file in sorted(image_files):
+    outcomes: list[tuple[str, int]] = []
+    for image_file in sorted_images:
         try:
-            process_image(
+            status = process_image(
                 image_path=Path(image_file),
                 timeframe=args.timeframe,
-                output=output,
+                output=_output_for_image(Path(image_file), output, multiple),
                 use_mactime=args.use_mactime,
                 skip_timeliner=args.skip_timeliner,
                 skip_mftscan=args.skip_mftscan,
@@ -542,10 +598,27 @@ def main() -> None:
                 with_handles=args.with_handles,
                 with_envars=args.with_envars,
                 os_hint=args.os_hint,
+                sanitize=not args.no_sanitize,
             )
         except Exception as exc:  # noqa: BLE001
+            # One bad image must not stop the batch.
             logging.getLogger(__name__).error("Failed to process %s: %s", image_file, exc, exc_info=args.verbose)
-            sys.exit(1)
+            status = 1
+        outcomes.append((image_file, status))
+
+    if multiple:
+        summary = ", ".join(
+            f"{Path(name).name}: {'ok' if code == 0 else 'partial' if code == 2 else 'failed'}"
+            for name, code in outcomes
+        )
+        logging.getLogger(__name__).info("Batch summary (%d images): %s", len(outcomes), summary)
+
+    codes = [code for _, code in outcomes]
+    if all(code == 0 for code in codes):
+        return
+    if all(code == 1 for code in codes):
+        sys.exit(1)
+    sys.exit(2)
 
 
 if __name__ == "__main__":

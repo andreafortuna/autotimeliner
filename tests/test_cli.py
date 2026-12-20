@@ -182,3 +182,138 @@ class TestProcessImageOsAwareSelection:
         assert captured["run_linux_lsof"] is True
         assert captured["run_mftscan"] is False
         assert captured["run_psscan"] is False
+
+
+class TestOutputForImage:
+    def test_single_image_uses_output_as_given(self):
+        out = cli._output_for_image(Path("/ev/a.raw"), Path("/out/t.csv"), multiple=False)
+        assert out == Path("/out/t.csv")
+
+    def test_multiple_images_csv_output_becomes_prefix(self):
+        out = cli._output_for_image(Path("/ev/a.raw"), Path("/out/t.csv"), multiple=True)
+        assert out == Path("/out/t-a.raw-timeline.csv")
+
+    def test_multiple_images_plain_output_becomes_directory(self):
+        out = cli._output_for_image(Path("/ev/a.raw"), Path("/out"), multiple=True)
+        assert out == Path("/out/a.raw-timeline.csv")
+
+    def test_no_output_stays_none(self):
+        assert cli._output_for_image(Path("/ev/a.raw"), None, multiple=True) is None
+
+
+def _process_kwargs(tmp_path, **overrides):
+    kwargs = dict(
+        image_path=tmp_path / "sample.raw",
+        timeframe=None,
+        output=tmp_path / "out.csv",
+        use_mactime=False,
+        skip_timeliner=False,
+        skip_mftscan=False,
+        skip_shellbags=True,
+        skip_psscan=True,
+        skip_cmdline=True,
+        skip_netscan=True,
+        skip_userassist=True,
+        with_dlllist=False,
+        skip_svcscan=True,
+        with_filescan=False,
+        skip_malfind=True,
+        with_handles=False,
+        with_envars=False,
+        os_hint="windows",
+    )
+    kwargs.update(overrides)
+    return kwargs
+
+
+class TestProcessImageStatus:
+    def test_partial_failure_returns_2_and_writes_output(self, monkeypatch, tmp_path):
+        from datetime import datetime, timezone
+
+        from autotimeliner.timeliner import TimelineRecord
+
+        def fake_create_timeline(**kwargs):
+            kwargs["failures"].append(("Timeliner", "boom"))
+            return [TimelineRecord(
+                timestamp=datetime(2023, 6, 1, tzinfo=timezone.utc),
+                source="mftscan",
+                description="kept",
+            )]
+
+        monkeypatch.setattr(cli, "create_timeline", fake_create_timeline)
+        status = cli.process_image(**_process_kwargs(tmp_path))
+        assert status == 2
+        assert "kept" in (tmp_path / "out.csv").read_text()
+
+    def test_zero_records_writes_header_only_and_returns_0(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(cli, "create_timeline", lambda **kwargs: [])
+        status = cli.process_image(**_process_kwargs(tmp_path))
+        assert status == 0
+        lines = (tmp_path / "out.csv").read_text().strip().splitlines()
+        assert len(lines) == 1  # header only
+
+    def test_zero_records_with_failures_returns_1(self, monkeypatch, tmp_path):
+        def fake_create_timeline(**kwargs):
+            kwargs["failures"].append(("Timeliner", "boom"))
+            return []
+
+        monkeypatch.setattr(cli, "create_timeline", fake_create_timeline)
+        status = cli.process_image(**_process_kwargs(tmp_path))
+        assert status == 1
+        assert (tmp_path / "out.csv").exists()
+
+
+class TestBatchMain:
+    def _run_main(self, monkeypatch, tmp_path, statuses):
+        import pytest
+
+        for name in statuses:
+            (tmp_path / name).write_bytes(b"x")
+        attempted = []
+
+        def fake_process_image(image_path, **kwargs):
+            attempted.append(image_path.name)
+            result = statuses[image_path.name]
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        monkeypatch.setattr(cli, "process_image", fake_process_image)
+        monkeypatch.setattr(
+            sys, "argv", ["autotimeliner", "-f", str(tmp_path / "*.raw")]
+        )
+        try:
+            cli.main()
+            code = 0
+        except SystemExit as exc:
+            code = exc.code
+        return code, attempted
+
+    def test_batch_continues_after_image_failure(self, monkeypatch, tmp_path):
+        code, attempted = self._run_main(
+            monkeypatch, tmp_path,
+            {"a.raw": RuntimeError("corrupt"), "b.raw": 0},
+        )
+        assert attempted == ["a.raw", "b.raw"]
+        assert code == 2
+
+    def test_batch_all_failed_exits_1(self, monkeypatch, tmp_path):
+        code, attempted = self._run_main(
+            monkeypatch, tmp_path,
+            {"a.raw": RuntimeError("corrupt"), "b.raw": 1},
+        )
+        assert attempted == ["a.raw", "b.raw"]
+        assert code == 1
+
+    def test_batch_all_ok_exits_0(self, monkeypatch, tmp_path):
+        code, attempted = self._run_main(
+            monkeypatch, tmp_path, {"a.raw": 0, "b.raw": 0}
+        )
+        assert attempted == ["a.raw", "b.raw"]
+        assert code == 0
+
+    def test_batch_partial_plugin_failure_exits_2(self, monkeypatch, tmp_path):
+        code, _ = self._run_main(
+            monkeypatch, tmp_path, {"a.raw": 2, "b.raw": 0}
+        )
+        assert code == 2

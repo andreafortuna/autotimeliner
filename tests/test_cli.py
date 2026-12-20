@@ -317,3 +317,53 @@ class TestBatchMain:
             monkeypatch, tmp_path, {"a.raw": 2, "b.raw": 0}
         )
         assert code == 2
+
+
+class TestUntimedContext:
+    def _records(self):
+        from datetime import datetime, timezone
+
+        from autotimeliner.timeliner import TimelineRecord
+
+        return [
+            TimelineRecord(
+                timestamp=datetime(2023, 6, 1, tzinfo=timezone.utc),
+                source="psscan", description="timed",
+                timestamp_type="started", pid="99", process="cmd.exe",
+            ),
+            TimelineRecord(
+                timestamp=datetime(1970, 1, 1, tzinfo=timezone.utc),
+                source="svcscan", description="untimed-context",
+                timestamp_quality="none",
+            ),
+        ]
+
+    def test_untimed_go_to_context_file(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(
+            cli, "create_timeline", lambda **kwargs: self._records()
+        )
+        status = cli.process_image(**_process_kwargs(tmp_path))
+        assert status == 0
+        timeline = (tmp_path / "out.csv").read_text()
+        context = (tmp_path / "out-context.csv").read_text()
+        assert "timed" in timeline and "untimed-context" not in timeline
+        assert "untimed-context" in context
+        assert "1970" not in timeline
+
+    def test_include_untimed_merges_sorted_last(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(
+            cli, "create_timeline", lambda **kwargs: self._records()
+        )
+        status = cli.process_image(
+            **_process_kwargs(tmp_path, include_untimed=True)
+        )
+        assert status == 0
+        assert not (tmp_path / "out-context.csv").exists()
+        lines = (tmp_path / "out.csv").read_text().strip().splitlines()
+        assert "timed" in lines[1]
+        assert "untimed-context" in lines[2]
+
+    def test_context_path_naming(self):
+        assert cli._context_path(Path("/ev/a.raw-timeline.csv")) == Path(
+            "/ev/a.raw-timeline-context.csv"
+        )

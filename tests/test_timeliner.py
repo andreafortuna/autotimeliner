@@ -246,3 +246,62 @@ class TestCollectorStructuredFields:
         (rec,) = timeliner.collect_timeliner("/tmp/x.raw")
         assert rec.source == "timeliner/pslist"
         assert rec.timestamp_type == "created"
+
+
+# ---------------------------------------------------------------------------
+# Anchoring untimed records (issue #16)
+# ---------------------------------------------------------------------------
+
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _start(pid="99", process="powershell.exe", ts=TS):
+    return TimelineRecord(
+        timestamp=ts, source="psscan",
+        description=f"Process Created: {process}",
+        timestamp_type="started", pid=pid, process=process,
+    )
+
+
+def _untimed(pid="99", process="powershell.exe", source="cmdline"):
+    return TimelineRecord(
+        timestamp=EPOCH, source=source, description="Command Line",
+        timestamp_quality="none", pid=pid, process=process,
+    )
+
+
+class TestAnchoring:
+    def test_anchors_to_process_start(self):
+        start, cmd = _start(), _untimed()
+        assert timeliner.anchor_untimed_records([start, cmd]) == 1
+        assert cmd.timestamp == TS
+        assert cmd.timestamp_quality == "inferred"
+        assert cmd.anchored_to == start.event_id
+
+    def test_no_anchor_stays_untimed(self):
+        cmd = _untimed(pid="4242")
+        assert timeliner.anchor_untimed_records([_start(), cmd]) == 0
+        assert cmd.timestamp_quality == "none"
+        assert cmd.timestamp == EPOCH
+
+    def test_pid_reuse_requires_process_match(self):
+        later = datetime(2023, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
+        records = [
+            _start(pid="99", process="cmd.exe", ts=TS),
+            _start(pid="99", process="powershell.exe", ts=later),
+            _untimed(pid="99", process="powershell.exe"),
+            _untimed(pid="99", process="unknown.exe"),
+        ]
+        assert timeliner.anchor_untimed_records(records) == 1
+        assert records[2].timestamp == later
+        assert records[3].timestamp_quality == "none"
+
+    def test_pid_only_anchor_when_unambiguous(self):
+        rec = _untimed(pid="99", process="")
+        assert timeliner.anchor_untimed_records([_start(), rec]) == 1
+        assert rec.timestamp_quality == "inferred"
+
+    def test_native_records_untouched(self):
+        start = _start()
+        assert timeliner.anchor_untimed_records([start]) == 0
+        assert start.timestamp_quality == "native"

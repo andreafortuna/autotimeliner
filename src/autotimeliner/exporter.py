@@ -36,7 +36,7 @@ CSV_COLUMNS = ["Timestamp (UTC)", "Source", "Description", "Detail",
                "Inode", "UID", "GID", "Size", "Mode",
                "Event ID", "Timestamp Type", "Timestamp Quality", "Sources",
                "PID", "PPID", "Process", "Path", "User",
-               "Local Address", "Foreign Address", "Offset"]
+               "Local Address", "Foreign Address", "Offset", "Anchored To"]
 
 # Leading characters that spreadsheet applications may interpret as the start
 # of a formula (CSV injection). Evidence strings come from a possibly
@@ -166,6 +166,7 @@ def export_csv(
                 rec.local_addr,
                 rec.foreign_addr,
                 rec.offset,
+                rec.anchored_to,
             ]
             if sanitize:
                 row = [sanitize_csv_cell(cell) for cell in row]

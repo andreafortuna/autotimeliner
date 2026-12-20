@@ -132,6 +132,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | `--with-handles` | Enable handle scanning (many records) |
 | `--with-envars` | Enable environment variables extraction |
 | `--use-mactime` | Legacy mode: use external `mactime` binary |
+| `--no-sanitize` | Disable CSV injection sanitization (byte-exact values; spreadsheet formula risk) |
 | `-v`, `--verbose` | Enable debug logging |
 | `--version` | Print version and exit |
 
@@ -154,6 +155,12 @@ Process all `.raw` files in a directory, specifying output path:
 ```bash
 autotimeliner -f './*.raw' -o /evidence/timeline.csv
 ```
+
+With multiple images, `-o` is treated as a filename prefix when it ends in
+`.csv` (here: `/evidence/timeline-<image>-timeline.csv` per image) or as an
+output directory otherwise, so batch outputs never overwrite each other. One
+image or plugin failing does not stop the batch: partial output is written
+and the exit code reports it (0 success, 2 partial success, 1 failure).
 
 Speed up startup when you already know the dump OS:
 
@@ -213,6 +220,12 @@ The output CSV has the following columns:
 | `UID` / `GID` | User/group identifiers |
 | `Size` | File size in bytes |
 | `Mode` | File mode string |
+
+Evidence strings come from a possibly compromised memory image, so text cells
+that a spreadsheet could execute as a formula (leading `=`, `+`, `-`, `@`,
+tab or carriage return, including after spaces) are prefixed with a single
+quote by default. Pass `--no-sanitize` only for pipelines that need
+byte-exact values.
 
 ---
 

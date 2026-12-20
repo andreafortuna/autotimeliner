@@ -32,6 +32,29 @@ _BODY_HEADER = ["MD5", "name", "inode", "mode_as_string", "UID", "GID",
 CSV_COLUMNS = ["Timestamp (UTC)", "Source", "Description", "Detail",
                "Inode", "UID", "GID", "Size", "Mode"]
 
+# Leading characters that spreadsheet applications may interpret as the start
+# of a formula (CSV injection). Evidence strings come from a possibly
+# compromised memory image, so they are treated as hostile by default.
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sanitize_csv_cell(value: object) -> object:
+    """Neutralise a cell that a spreadsheet could execute as a formula.
+
+    Follows OWASP CSV injection guidance: if the first non-space character is
+    one of ``= + - @`` (or the value starts with a tab/carriage return), the
+    cell is prefixed with a single quote so spreadsheet applications treat it
+    as text. Non-string values are returned unchanged.
+    """
+    if not isinstance(value, str) or not value:
+        return value
+    stripped = value.lstrip(" ")
+    if value[0] in _CSV_FORMULA_PREFIXES or (
+        stripped and stripped[0] in _CSV_FORMULA_PREFIXES
+    ):
+        return "'" + value
+    return value
+
 
 # ---------------------------------------------------------------------------
 # Timeframe parsing
@@ -70,6 +93,7 @@ def export_csv(
     records: list[TimelineRecord],
     output_path: str | Path,
     timeframe: Optional[str] = None,
+    sanitize: bool = True,
 ) -> Path:
     """Write *records* to a CSV file at *output_path*.
 
@@ -82,6 +106,10 @@ def export_csv(
     timeframe:
         Optional ``YYYY-MM-DD..YYYY-MM-DD`` string. When supplied, only records
         whose timestamp falls within the range are written.
+    sanitize:
+        When True (default), text cells that a spreadsheet could interpret as
+        a formula are prefixed with a single quote (CSV injection defence).
+        Pass False only for pipelines that need byte-exact evidence strings.
 
     Returns
     -------
@@ -110,7 +138,7 @@ def export_csv(
         writer = csv.writer(fh)
         writer.writerow(CSV_COLUMNS)
         for rec in filtered:
-            writer.writerow([
+            row = [
                 rec.timestamp.isoformat(),
                 rec.source,
                 rec.description,
@@ -120,7 +148,10 @@ def export_csv(
                 rec.gid,
                 rec.size,
                 rec.mode,
-            ])
+            ]
+            if sanitize:
+                row = [sanitize_csv_cell(cell) for cell in row]
+            writer.writerow(row)
 
     return output_path
 
@@ -129,16 +160,19 @@ def export_csv(
 # Legacy mactime export (opt-in)
 # ---------------------------------------------------------------------------
 
-def _record_to_body_line(rec: TimelineRecord) -> str:
+def _record_to_body_line(rec: TimelineRecord, sanitize: bool = True) -> str:
     """Convert a TimelineRecord to a Sleuth Kit body-file line.
 
     Body format: MD5|name|inode|mode_as_string|UID|GID|size|atime|mtime|ctime|crtime
     We use the event timestamp for every time column (conservative approach).
     """
     ts_epoch = int(rec.timestamp.timestamp())
+    name = rec.description.replace("|", "_")
+    if sanitize:
+        name = str(sanitize_csv_cell(name))
     return "|".join([
         "0",             # MD5 (unknown)
-        rec.description.replace("|", "_"),
+        name,
         rec.inode,
         rec.mode,
         rec.uid,
@@ -155,6 +189,7 @@ def export_mactime(
     records: list[TimelineRecord],
     output_path: str | Path,
     timeframe: Optional[str] = None,
+    sanitize: bool = True,
 ) -> Path:
     """Write timeline using the external ``mactime`` binary (legacy mode).
 
@@ -177,7 +212,7 @@ def export_mactime(
     ) as tmp:
         body_path = Path(tmp.name)
         for rec in records:
-            tmp.write(_record_to_body_line(rec) + "\n")
+            tmp.write(_record_to_body_line(rec, sanitize=sanitize) + "\n")
 
     log.info("Body file written to %s (%d lines)", body_path, len(records))
 

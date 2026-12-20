@@ -13,7 +13,12 @@ from pathlib import Path
 
 import pytest
 
-from autotimeliner.exporter import parse_timeframe, export_csv, CSV_COLUMNS
+from autotimeliner.exporter import (
+    parse_timeframe,
+    export_csv,
+    sanitize_csv_cell,
+    CSV_COLUMNS,
+)
 from autotimeliner.timeliner import TimelineRecord
 
 
@@ -93,3 +98,51 @@ class TestExportCsv:
         out = tmp_path / "subdir" / "timeline.csv"
         result = export_csv([], out)
         assert result.exists()
+
+
+# ---------------------------------------------------------------------------
+# CSV injection sanitization (issue #22)
+# ---------------------------------------------------------------------------
+
+class TestSanitizeCsvCell:
+    @pytest.mark.parametrize("payload", [
+        "=2+2",
+        "+2+2",
+        "-2+2",
+        "@SUM(A1:A10)",
+        "\t=2+2",
+        "\r=2+2",
+        "  =2+2",
+        " =cmd|' /C calc'!A0",
+    ])
+    def test_formula_payloads_are_neutralised(self, payload):
+        assert sanitize_csv_cell(payload) == "'" + payload
+
+    @pytest.mark.parametrize("value", [
+        r"C:\Windows\System32\cmd.exe",
+        "powershell.exe -enc AAAA",
+        "Process Created: svchost.exe",
+        "user=victim | Last Write Time",
+        "",
+        "a=b",
+    ])
+    def test_normal_values_unchanged(self, value):
+        assert sanitize_csv_cell(value) == value
+
+    def test_non_strings_unchanged(self):
+        assert sanitize_csv_cell(0) == 0
+        assert sanitize_csv_cell(368640) == 368640
+
+    def test_export_csv_sanitizes_by_default(self, tmp_path: Path):
+        records = [_make_record("2023-06-01T10:00:00", desc="=2+2")]
+        out = tmp_path / "out.csv"
+        export_csv(records, out)
+        rows = list(csv.reader(out.open()))
+        assert rows[1][2] == "'=2+2"
+
+    def test_export_csv_no_sanitize_keeps_exact_value(self, tmp_path: Path):
+        records = [_make_record("2023-06-01T10:00:00", desc="=2+2")]
+        out = tmp_path / "out.csv"
+        export_csv(records, out, sanitize=False)
+        rows = list(csv.reader(out.open()))
+        assert rows[1][2] == "=2+2"

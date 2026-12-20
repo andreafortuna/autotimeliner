@@ -99,6 +99,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | Flag | Description |
 |---|---|
 | `--use-mactime` | Legacy mode: write body files and call `mactime` (requires SleuthKit) |
+| `--no-sanitize` | Disable CSV injection sanitization (byte-exact values; spreadsheet formula risk) |
 | `-v`, `--verbose` | Show debug-level output |
 | `--version` | Print version string and exit |
 
@@ -154,6 +155,17 @@ autotimeliner -f /evidence/memory.raw -o /results/memory-timeline.csv
 ```bash
 autotimeliner -f '/evidence/*.raw' -t 2023-10-01..2023-10-31
 ```
+
+With multiple images, `-o` is treated as a filename prefix when it ends in
+`.csv` (`<prefix>-<image>-timeline.csv` per image) or as an output directory
+otherwise. A failing image does not stop the batch, and a failing plugin
+does not stop the remaining plugins for that image: partial output is
+written whenever at least one plugin produced records. A run that collects
+zero records still writes a header-only CSV, so "ran and found nothing" is
+distinguishable from "never ran".
+
+Exit codes: `0` success, `2` partial success (some plugins or images failed
+but output was written), `1` failure (no output).
 
 ### Only MFT and timeliner (skip shellbags)
 
@@ -229,6 +241,12 @@ Timestamp (UTC),Source,Description,Detail,Inode,UID,GID,Size,Mode
 1970-01-01T00:00:00+00:00,malfind,⚠️ Suspicious Memory: svchost.exe,PID=2468 VPN=0x7ff00000-0x7ff10000 Protection=PAGE_EXECUTE_READWRITE,0,0,0,0,----------
 1970-01-01T00:00:00+00:00,svcscan,Service: MaliciousSvc (Malicious Service),State=Running Start=Auto PID=9999 Binary=C:\Temp\malware.exe,0,0,0,0,----------
 ```
+
+> **CSV injection**: text cells that a spreadsheet could execute as a
+> formula (leading `=`, `+`, `-`, `@`, tab or carriage return, including
+> after spaces) are prefixed with a single quote by default, because
+> evidence strings come from a possibly compromised image. Pass
+> `--no-sanitize` only for pipelines that need byte-exact values.
 
 > **Note**: Records from plugins without native timestamps (cmdline, svcscan, filescan, malfind, handles, envars) use `1970-01-01T00:00:00` as a placeholder. These records are still forensically valuable for context.
 

@@ -38,7 +38,7 @@ It runs multiple **Volatility3** plugins and merges their output into a single s
            filter by timeframe
                       │
                       ▼
-               timeline.csv
+               timeline.csv + context.csv + manifest.json
 ```
 
 OS identification notes:
@@ -52,4 +52,6 @@ OS identification notes:
 - [Installation & Quick Start](usage.md)
 - [CLI Reference](usage.md#cli-reference)
 - [Output Format](usage.md#output-format)
+- [Timestamp semantics, triage, privacy, troubleshooting](timestamp-semantics.md)
 - [Migrating from v1 (Volatility2)](migration.md)
+- [Changelog](../CHANGELOG.md)

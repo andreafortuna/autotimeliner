@@ -2,7 +2,16 @@
 
 ## Installation
 
-### With Poetry (recommended)
+### From PyPI (recommended)
+
+```bash
+pip install autotimeliner
+autotimeliner --help
+```
+
+Upgrade an existing install with `pip install -U autotimeliner`.
+
+### From source, with Poetry
 
 ```bash
 git clone https://github.com/andreafortuna/autotimeliner.git
@@ -14,13 +23,6 @@ The `autotimeliner` command will be available inside the Poetry virtualenv:
 
 ```bash
 poetry run autotimeliner --help
-```
-
-### With pip
-
-```bash
-pip install .
-autotimeliner --help
 ```
 
 ---

@@ -266,6 +266,14 @@ poetry run pytest
 
 ---
 
+## Optional AI analysis
+
+Post-extraction, local-first, cited: deterministic interest scoring,
+context pack export, cited summaries from a local model, natural-language
+queries executed as deterministic filters, and a read-only MCP server.
+Extraction stays deterministic and nothing is sent anywhere by default.
+See [docs/ai.md](docs/ai.md).
+
 ## Documentation
 
 - [Usage guide and CLI reference](docs/usage.md)

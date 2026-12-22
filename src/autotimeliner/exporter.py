@@ -310,3 +310,35 @@ def _find_mactime() -> Optional[str]:
     """Return the path of the ``mactime`` binary, or None if not found."""
     import shutil
     return shutil.which("mactime")
+
+
+def record_to_dict(rec: TimelineRecord) -> dict:
+    """Canonical event as a JSON-ready dict (JSONL export, context packs)."""
+    return {
+        "event_id": rec.event_id,
+        "timestamp": rec.timestamp.isoformat(),
+        "timestamp_type": rec.timestamp_type,
+        "timestamp_quality": rec.timestamp_quality,
+        "source": rec.source,
+        "sources": list(rec.sources),
+        "description": rec.description,
+        "detail": rec.detail,
+        "pid": rec.pid, "ppid": rec.ppid, "process": rec.process,
+        "path": rec.path, "user": rec.user,
+        "local_addr": rec.local_addr, "foreign_addr": rec.foreign_addr,
+        "offset": rec.offset, "anchored_to": rec.anchored_to,
+        "flags": list(rec.flags),
+    }
+
+
+def export_jsonl(records: list[TimelineRecord],
+                 output_path: str | Path) -> Path:
+    """Write records as JSON Lines, one canonical event per line."""
+    import json as _json
+    output_path = Path(output_path).resolve()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("w", encoding="utf-8") as fh:
+        for rec in records:
+            fh.write(_json.dumps(record_to_dict(rec)) + "\n")
+    log.info("Writing %d records to %s", len(records), output_path)
+    return output_path

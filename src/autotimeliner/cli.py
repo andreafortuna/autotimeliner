@@ -523,8 +523,96 @@ def process_image(
     return status
 
 
+def _analyze_main(argv: list[str]) -> int:
+    """Post-extraction analysis: scoring, context pack, optional AI."""
+    import argparse
+    import json as _json
+
+    from autotimeliner.ai import DEFAULT_ENDPOINT, AIError, ai_query_filters, ai_summary
+    from autotimeliner.analysis import (
+        annotate, apply_filters, context_pack, load_timeline,
+        render_context_markdown,
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="autotimeliner analyze",
+        description="Analyse an existing timeline CSV. Deterministic by "
+                    "default; AI is opt-in, local-first and cited.")
+    parser.add_argument("timeline", help="Timeline CSV from a previous run")
+    parser.add_argument("--top", type=int, default=20,
+                        help="Show the N highest-scored events (default 20)")
+    parser.add_argument("--context-pack", metavar="PATH",
+                        help="Write an AI context pack (.json or .md) and exit")
+    parser.add_argument("--max-events", type=int, default=200,
+                        help="Cap on events in the context pack / AI prompt")
+    parser.add_argument("--no-redact", action="store_true",
+                        help="Do not mask obvious secrets in exported strings")
+    parser.add_argument("--ai-summary", action="store_true",
+                        help="Cited incident narrative from a local model")
+    parser.add_argument("--ai-query", metavar="QUESTION",
+                        help="Natural-language question, translated to "
+                             "deterministic filters and executed locally")
+    parser.add_argument("--ai-endpoint", default=DEFAULT_ENDPOINT,
+                        help="OpenAI-compatible endpoint "
+                             f"(default {DEFAULT_ENDPOINT}, local Ollama)")
+    parser.add_argument("--ai-model", default="llama3.1",
+                        help="Model name at the endpoint (default llama3.1)")
+    parser.add_argument("--ai-dry-run", action="store_true",
+                        help="Show what would be sent, send nothing")
+    args = parser.parse_args(argv)
+
+    events = load_timeline(args.timeline)
+    if args.context_pack:
+        pack = context_pack(events, max_events=args.max_events,
+                            redact_secrets=not args.no_redact,
+                            source_name=args.timeline)
+        out = Path(args.context_pack)
+        out.write_text(render_context_markdown(pack)
+                       if out.suffix == ".md" else _json.dumps(pack, indent=2),
+                       encoding="utf-8")
+        print(f"Context pack: {pack['selected_events']} of "
+              f"{pack['total_events']} events -> {out} "
+              f"(sha256 {pack['pack_sha256'][:16]}...)")
+        return 0
+    try:
+        if args.ai_summary:
+            result = ai_summary(events, model=args.ai_model,
+                                endpoint=args.ai_endpoint,
+                                max_events=args.max_events,
+                                dry_run=args.ai_dry_run)
+            print(_json.dumps(result, indent=2))
+            return 0
+        if args.ai_query:
+            spec = ai_query_filters(args.ai_query, model=args.ai_model,
+                                    endpoint=args.ai_endpoint)
+            print(f"Filters: {_json.dumps(spec)}")
+            for event in apply_filters(events, spec):
+                print(f"{event['timestamp']} [{event['source']}] "
+                      f"score={event['interest_score']} {event['description']}")
+            return 0
+    except AIError as exc:
+        print(f"AI error: {exc}", file=sys.stderr)
+        return 1
+    ranked = sorted(annotate(events), key=lambda e: -e["interest_score"])
+    for event in ranked[: args.top]:
+        reasons = "; ".join(event["interest_reasons"]) or "no rule matched"
+        print(f"{event['interest_score']:>4}  {event['timestamp']} "
+              f"[{event['source']}] {event['description']}  ({reasons})")
+    return 0
+
+
 def main() -> None:
     import argparse
+
+    if len(sys.argv) > 1 and sys.argv[1] == "analyze":
+        sys.exit(_analyze_main(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "mcp":
+        from autotimeliner.mcp_server import serve
+        if len(sys.argv) != 3:
+            print("usage: autotimeliner mcp TIMELINE.csv", file=sys.stderr)
+            sys.exit(2)
+        serve(sys.argv[2])
+        return
 
     print(_render_banner(__version__))
 

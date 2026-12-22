@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "autotimeliner"
-version = "2.1.0"
+version = "2.2.0"
 description = "Automagically extract forensic timeline from volatile memory dumps"
 authors = ["Andrea Fortuna <andrea@andreafortuna.org>"]
 license = "MIT"
@@ -25,6 +25,11 @@ volatility3 = ">=2.5"
 # Required by the windows.mftscan plugin; without it that phase is skipped.
 yara-python = ">=4.0"
 jsonschema = ">=4.0"
+
+[tool.poetry.extras]
+# The AI layer is stdlib-only by design; the extra exists so installs
+# can declare intent (pip install autotimeliner[ai]) without new deps.
+ai = []
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0"

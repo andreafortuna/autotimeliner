@@ -4,7 +4,7 @@ All notable changes to AutoTimeliner are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
-## [2.2.0] - 2026-12-22
+## [2.2.0] - Unreleased
 
 ### Added
 
@@ -18,7 +18,7 @@ semantic versioning.
   unchanged and deterministic.
 - JSONL export of canonical events (`export_jsonl`).
 
-## [2.1.0] - 2026-12-22 (first published as part of 2.2.0)
+## [2.1.0] - Unreleased
 
 The "Trust" release: forensic output quality and run reproducibility. The
 extraction stays deterministic; what changes is that every record now says

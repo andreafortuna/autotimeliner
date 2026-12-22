@@ -2,7 +2,8 @@
 
 > **Automagically extract forensic timeline from volatile memory dumps.**
 
-[![Python](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/)
+[![PyPI](https://img.shields.io/pypi/v/autotimeliner)](https://pypi.org/project/autotimeliner/)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![Volatility3](https://img.shields.io/badge/volatility-3.x-orange)](https://github.com/volatilityfoundation/volatility3)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -37,7 +38,7 @@ implausible timestamps, privacy and troubleshooting are covered there.
 
 | Dependency | Version | Notes |
 |---|---|---|
-| Python | ≥ 3.9 | |
+| Python | ≥ 3.10 | |
 | [Volatility3](https://github.com/volatilityfoundation/volatility3) | ≥ 2.5 | installed automatically via Poetry/pip |
 | [jsonschema](https://pypi.org/project/jsonschema/) | ≥ 4.0 | enables Volatility3 schema validation and avoids `Dependency for validation unavailable: jsonschema` warning |
 | [mactime](https://www.sleuthkit.org/) | any | **optional** — only needed for `--use-mactime` legacy mode |
@@ -50,18 +51,22 @@ implausible timestamps, privacy and troubleshooting are covered there.
 
 ## Installation
 
-### With Poetry (recommended)
+### From PyPI (recommended)
+
+```bash
+pip install autotimeliner
+```
+
+Upgrade an existing install with `pip install -U autotimeliner`. Releases
+are published from GitHub with PyPI trusted publishing; see the
+[CHANGELOG](CHANGELOG.md) for what changed in each version.
+
+### From source, with Poetry
 
 ```bash
 git clone https://github.com/andreafortuna/autotimeliner.git
 cd autotimeliner
 poetry install
-```
-
-### With pip
-
-```bash
-pip install .
 ```
 
 ---

@@ -4,6 +4,20 @@ All notable changes to AutoTimeliner are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [2.2.0] - Unreleased
+
+### Added
+
+- Optional AI analysis layer, local-first and cited (`docs/ai.md`):
+  deterministic interest scoring (`autotimeliner analyze`), exportable
+  context pack with secret masking, `--ai-summary` against an
+  OpenAI-compatible endpoint defaulting to local Ollama with citation
+  and indicator validation plus an AI manifest, `--ai-query` translated
+  to validated deterministic filters, and a read-only MCP server
+  (`autotimeliner mcp`). No AI dependency in the core; extraction is
+  unchanged and deterministic.
+- JSONL export of canonical events (`export_jsonl`).
+
 ## [2.1.0] - Unreleased
 
 The "Trust" release: forensic output quality and run reproducibility. The

@@ -194,6 +194,7 @@ def process_image(
     offline: bool = False,
     symbols_dir: Optional[Path] = None,
     yara_rules: Optional[Path] = None,
+    yara_forge: bool = False,
 ) -> int:
     """Process one image. Returns 0 on success, 2 on partial success
     (some plugins failed but output was written), 1 on failure."""
@@ -392,6 +393,15 @@ def process_image(
         log.warning("No plugins scheduled for execution with current options")
 
     log.info("Collecting timeline data from Volatility3 plugins...")
+    yara_provenance = None
+    if yara_forge:
+        from autotimeliner.hunt_rules import ensure_yara_forge
+        yara_rules, yara_provenance = ensure_yara_forge(offline=offline)
+    elif yara_rules is not None:
+        from autotimeliner.manifest import sha256_file as _sha
+        yara_provenance = {"rules_path": str(yara_rules),
+                           "rules_sha256": _sha(Path(yara_rules)),
+                           "cache": "user-supplied"}
     failures: list[tuple[str, str]] = []
     stats: dict = {}
     records = create_timeline(
@@ -519,6 +529,7 @@ def process_image(
         image_sha256=image_sha256,
         symbols_dir=effective_symbols_dir(),
         symbols_state=_read_symbol_state(effective_symbols_dir()),
+        yara=yara_provenance,
     )
     manifest_file = write_manifest(manifest, out_path)
     log.log(SUCCESS_LEVEL, "Run manifest saved to: %s", manifest_file)
@@ -725,6 +736,13 @@ def main() -> None:
              "timeline events anchored to the owning process",
     )
     parser.add_argument(
+        "--yara-forge",
+        action="store_true",
+        help="Fetch/cache the Yara-Forge full ruleset for the yarascan "
+             "phase (opt-in download, provenance in the manifest; "
+             "--offline uses cache only)",
+    )
+    parser.add_argument(
         "--with-handles",
         action="store_true",
         help="Enable handles plugin (open handles - generates many records)",
@@ -836,6 +854,7 @@ def main() -> None:
                 offline=args.offline,
                 symbols_dir=args.symbols_dir,
                 yara_rules=args.yara_rules,
+                yara_forge=args.yara_forge,
             )
         except Exception as exc:  # noqa: BLE001
             # One bad image must not stop the batch.

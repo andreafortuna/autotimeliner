@@ -649,6 +649,64 @@ def collect_malfind(image_path: str | Path) -> list[TimelineRecord]:
     return records
 
 
+def collect_yarascan(image_path: str | Path, rules_path: str | Path) -> list[TimelineRecord]:
+    """Run Volatility3 YaraScan with user-supplied rules.
+
+    Hits become untimed records bound to the owning process (PID parsed
+    from the Owner column); anchor_untimed_records then inherits the
+    process creation time with quality "inferred", like malfind.
+    Rules are validated before the plugin runs so a broken rule file
+    fails this phase in isolation with the compiler error named.
+    """
+    rules = Path(rules_path)
+    if not rules.is_file():
+        raise FileNotFoundError(f"YARA rules file not found: {rules}")
+    try:
+        import yara
+    except ImportError as exc:
+        raise RuntimeError("yara-python is required for --yara-rules") from exc
+    try:
+        compiled = yara.compile(filepath=str(rules))
+    except yara.Error as exc:
+        raise ValueError(f"Invalid YARA rules in {rules}: {exc}") from exc
+    rule_count = len(list(compiled))
+    log.info("Running yarascan plugin with %d rules from %s…", rule_count, rules)
+
+    _Plugin = get_plugin_class("yarascan.YaraScan")
+    if _Plugin is None:
+        raise ImportError("yarascan.YaraScan not in plugin registry")
+    rows = run_plugin(
+        image_path, _Plugin,
+        plugin_config={"yara_file": str(rules.resolve())},
+        progress_callback=_progress("yarascan"),
+    )
+    records: list[TimelineRecord] = []
+    epoch_zero = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    for row in rows:
+        rule = str(row.get("Rule", ""))
+        owner = str(row.get("Owner", ""))
+        offset = str(row.get("Offset", ""))
+        # Owner looks like "Process 1234 svchost.exe" or "Kernel".
+        pid = process = ""
+        parts = owner.split(maxsplit=2)
+        if len(parts) >= 2 and parts[0] == "Process" and parts[1].isdigit():
+            pid = parts[1]
+            process = parts[2] if len(parts) > 2 else ""
+        records.append(TimelineRecord(
+            timestamp=epoch_zero,
+            source="yarascan",
+            description=f"YARA hit: {rule}" + (f" in {process}" if process else ""),
+            detail=f"Rule={rule} Owner={owner} Offset={offset}",
+            timestamp_quality="none",
+            pid=pid,
+            process=process,
+            offset=offset,
+            raw=_raw(row),
+        ))
+    log.log(SUCCESS_LEVEL, "YaraScan complete: %d hits collected", len(records))
+    return records
+
+
 def collect_handles(image_path: str | Path) -> list[TimelineRecord]:
     """Run the Vol3 Handles plugin and return normalised records.
 
@@ -1195,6 +1253,7 @@ def create_timeline(
     run_mac_pslist: bool = True,
     run_mac_bash: bool = True,
     run_mac_lsof: bool = True,
+    yara_rules: Optional[str | Path] = None,
     failures: Optional[list[tuple[str, str]]] = None,
     dedup: bool = True,
     stats: Optional[dict] = None,
@@ -1248,6 +1307,9 @@ def create_timeline(
         plan.extend((label, collector) for label, enabled, collector in mac_plan if enabled)
     else:
         log.warning("Unknown memory image family '%s': running only generic plugins", family)
+
+    if yara_rules is not None:
+        plan.append(("YARA Scanning", lambda img: collect_yarascan(img, yara_rules)))
 
     total_phases = len(plan)
     if total_phases == 0:

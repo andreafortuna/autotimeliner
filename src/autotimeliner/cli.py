@@ -193,6 +193,7 @@ def process_image(
     hash_image: bool = False,
     offline: bool = False,
     symbols_dir: Optional[Path] = None,
+    yara_rules: Optional[Path] = None,
 ) -> int:
     """Process one image. Returns 0 on success, 2 on partial success
     (some plugins failed but output was written), 1 on failure."""
@@ -414,6 +415,7 @@ def process_image(
         run_mac_pslist=run_mac_pslist,
         run_mac_bash=run_mac_bash,
         run_mac_lsof=run_mac_lsof,
+        yara_rules=yara_rules,
         failures=failures,
         dedup=dedup,
         stats=stats,
@@ -715,6 +717,14 @@ def main() -> None:
         help="Skip the malfind plugin (malware/injection detection)",
     )
     parser.add_argument(
+        "--yara-rules",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="YARA rules file: run the yarascan phase, hits become "
+             "timeline events anchored to the owning process",
+    )
+    parser.add_argument(
         "--with-handles",
         action="store_true",
         help="Enable handles plugin (open handles - generates many records)",
@@ -825,6 +835,7 @@ def main() -> None:
                 hash_image=args.hash,
                 offline=args.offline,
                 symbols_dir=args.symbols_dir,
+                yara_rules=args.yara_rules,
             )
         except Exception as exc:  # noqa: BLE001
             # One bad image must not stop the batch.

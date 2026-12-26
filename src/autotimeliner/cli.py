@@ -634,6 +634,12 @@ def _hunt_main(argv: list[str]) -> int:
                         help="Use cached/fetched Yara-Forge rules")
     parser.add_argument("--offline", action="store_true",
                         help="Never download rules or symbols")
+    parser.add_argument("--dump-suspicious", type=Path, default=None,
+                        metavar="DIR",
+                        help="Dump memory+handles of processes at/above "
+                             "--dump-threshold into DIR (never default)")
+    parser.add_argument("--dump-threshold", type=int, default=50,
+                        help="Score threshold for dumping (default 50)")
     parser.add_argument("--min-score", type=int, default=1,
                         help="Drop findings below this score (default 1)")
     args = parser.parse_args(argv)
@@ -652,7 +658,9 @@ def _hunt_main(argv: list[str]) -> int:
     from autotimeliner.hunt import run_hunt
     return run_hunt(image, output, os_family=args.os_hint,
                     yara_rules=rules, yara_provenance=provenance,
-                    min_score=args.min_score)
+                    min_score=args.min_score,
+                    dump_dir=args.dump_suspicious,
+                    dump_threshold=args.dump_threshold)
 
 
 def main() -> None:

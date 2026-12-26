@@ -66,6 +66,7 @@ def build_manifest(
     symbols_state: Optional[dict] = None,
     command_line: Optional[list[str]] = None,
     yara: Optional[dict] = None,
+    artifacts: Optional[dict] = None,
 ) -> dict[str, Any]:
     try:
         image_size: Optional[int] = image_path.stat().st_size
@@ -122,6 +123,7 @@ def build_manifest(
             "timeframe": timeframe,
         },
         "yara": yara,
+        "artifacts": artifacts,
         "outputs": [str(p) for p in outputs],
     }
 

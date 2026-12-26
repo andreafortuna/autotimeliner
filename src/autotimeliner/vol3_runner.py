@@ -504,6 +504,7 @@ def run_plugin(
     plugin_class: Type,
     plugin_config: Optional[dict[str, Any]] = None,
     progress_callback: Optional[Callable[[float, str], None]] = None,
+    file_consumer: Optional[Callable] = None,
 ) -> list[dict[str, Any]]:
     """Run a Volatility3 plugin programmatically and return rows as a list of dicts.
 
@@ -570,7 +571,7 @@ def run_plugin(
         plugin_class,
         base_config_path,
         progress_callback,
-        None,  # file_consumer — we don't need auxiliary files
+        file_consumer,
     )
 
     treegrid = constructed.run()

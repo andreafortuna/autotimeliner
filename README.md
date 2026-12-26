@@ -271,6 +271,14 @@ poetry run pytest
 
 ---
 
+## Hunting (Malhunt, folded in)
+
+YARA hits, malfind regions and network signals as scored, cited
+events: `--yara-rules PATH` or opt-in `--yara-forge` in a timeline
+run, or the focused `autotimeliner hunt IMAGE` command with explicit
+`--dump-suspicious DIR` artifact collection. See
+[docs/hunt.md](docs/hunt.md).
+
 ## Optional AI analysis
 
 Post-extraction, local-first, cited: deterministic interest scoring,

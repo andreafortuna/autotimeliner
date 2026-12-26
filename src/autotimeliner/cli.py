@@ -614,9 +614,52 @@ def _analyze_main(argv: list[str]) -> int:
     return 0
 
 
+def _hunt_main(argv: list[str]) -> int:
+    """Focused hunting: YARA, malfind, netscan findings with scores."""
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="autotimeliner hunt",
+        description="Hunt malware signals in a memory image without "
+                    "building the full timeline. Findings are canonical "
+                    "events with deterministic scores and reasons.")
+    parser.add_argument("image", help="Memory image to hunt in")
+    parser.add_argument("-o", "--output", type=Path, default=None,
+                        help="Findings JSONL (default: <image>-hunt.jsonl)")
+    parser.add_argument("--os-hint", default="windows",
+                        choices=["windows", "linux", "macos"],
+                        help="OS family (default windows)")
+    parser.add_argument("--yara-rules", type=Path, default=None, metavar="PATH")
+    parser.add_argument("--yara-forge", action="store_true",
+                        help="Use cached/fetched Yara-Forge rules")
+    parser.add_argument("--offline", action="store_true",
+                        help="Never download rules or symbols")
+    parser.add_argument("--min-score", type=int, default=1,
+                        help="Drop findings below this score (default 1)")
+    args = parser.parse_args(argv)
+    _setup_logging(False)
+    image = Path(args.image)
+    output = args.output or image.parent / (image.name + "-hunt.jsonl")
+    rules, provenance = args.yara_rules, None
+    if args.yara_forge:
+        from autotimeliner.hunt_rules import ensure_yara_forge
+        rules, provenance = ensure_yara_forge(offline=args.offline)
+    elif rules is not None:
+        from autotimeliner.manifest import sha256_file
+        provenance = {"rules_path": str(rules),
+                      "rules_sha256": sha256_file(rules),
+                      "cache": "user-supplied"}
+    from autotimeliner.hunt import run_hunt
+    return run_hunt(image, output, os_family=args.os_hint,
+                    yara_rules=rules, yara_provenance=provenance,
+                    min_score=args.min_score)
+
+
 def main() -> None:
     import argparse
 
+    if len(sys.argv) > 1 and sys.argv[1] == "hunt":
+        sys.exit(_hunt_main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "analyze":
         sys.exit(_analyze_main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "mcp":

@@ -70,6 +70,8 @@ def score_event(event: dict) -> tuple[int, list[str]]:
     text = f"{event.get('description','')} {event.get('detail','')} {event.get('path','')}"
     if "malfind" in source:
         score += 40; reasons.append("malfind region (possible injected code)")
+    if "yarascan" in source:
+        score += 50; reasons.append("YARA rule hit in process memory")
     if _ENCODED.search(text):
         score += 35; reasons.append("encoded or download-and-execute command line")
     if process in _LOLBINS:
@@ -89,11 +91,41 @@ def score_event(event: dict) -> tuple[int, list[str]]:
 
 
 def annotate(events: Iterable[dict]) -> list[dict]:
+    """Score events, then add cross-event hunt combinations by PID.
+
+    A malfind region and a YARA hit in the same process, or an external
+    connection owned by a process carrying either, are worth more than
+    the sum of the parts. Bonuses land on every participating event
+    with the reason printed, so citations stay self-explanatory.
+    """
     annotated = []
     for event in events:
         score, reasons = score_event(event)
         annotated.append({**event, "interest_score": score,
-                          "interest_reasons": reasons})
+                          "interest_reasons": list(reasons)})
+    by_pid: dict = {}
+    for event in annotated:
+        if event.get("pid") is not None:
+            by_pid.setdefault(event["pid"], []).append(event)
+    for pid, group in by_pid.items():
+        sources = {(e.get("source") or "").lower() for e in group}
+        has_yara = any("yarascan" in s for s in sources)
+        has_malfind = any("malfind" in s for s in sources)
+        if has_yara and has_malfind:
+            for e in group:
+                src = (e.get("source") or "").lower()
+                if "yarascan" in src or "malfind" in src:
+                    e["interest_score"] += 25
+                    e["interest_reasons"].append(
+                        f"YARA hit and malfind region in same process (PID {pid})")
+        if has_yara or has_malfind:
+            for e in group:
+                foreign = e.get("foreign_addr") or ""
+                if foreign and not _PRIVATE_IP.match(foreign):
+                    e["interest_score"] += 25
+                    e["interest_reasons"].append(
+                        f"external connection from process with "
+                        f"{'YARA' if has_yara else 'malfind'} evidence (PID {pid})")
     return annotated
 
 

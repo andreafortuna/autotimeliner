@@ -53,6 +53,7 @@ OS identification notes:
 - [CLI Reference](usage.md#cli-reference)
 - [Output Format](usage.md#output-format)
 - [Timestamp semantics, triage, privacy, troubleshooting](timestamp-semantics.md)
+- [Hunting: YARA, injection and network signals](hunt.md)
 - [Optional AI analysis: scoring, context pack, cited summaries, MCP](ai.md)
 - [Documented sample run](sample-run.md)
 - [Migrating from v1 (Volatility2)](migration.md)

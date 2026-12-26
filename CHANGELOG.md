@@ -4,7 +4,37 @@ All notable changes to AutoTimeliner are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
-## [2.2.0] - Unreleased
+## [2.3.0] - Unreleased
+
+The "Hunt" release: Malhunt's malware-hunting workflow folded into
+AutoTimeliner as a layer over the canonical event model.
+
+### Added
+
+- YARA collector (`--yara-rules PATH`): hits as canonical events
+  anchored to the owning process, phase failure isolation, no silent
+  zero when rules are absent.
+- Opt-in Yara-Forge acquisition (`--yara-forge`) with 7-day cache,
+  manifest provenance (source, SHA-256, rule count) and `--offline`
+  respected.
+- Hunt scoring: YARA hit +50, cross-event PID combinations for
+  YARA+malfind and external connections from flagged processes.
+- `autotimeliner hunt` focused command: findings JSONL with scores
+  and reasons, standard manifest, extraction exit codes.
+- Explicit suspicious-process artifacts (`--dump-suspicious DIR`):
+  memory dumps and handles above a score threshold, SHA-256 in the
+  manifest, optional ClamAV pass.
+- `docs/hunt.md`.
+
+## [2.2.1] - 2026-12-22
+
+### Fixed
+
+- Packaging metadata: the v2.2.0 tag published 2.0.0 to PyPI from a
+  stale `pyproject.toml`; 2.2.1 is the correct first PyPI release and
+  the accidental 2.0.0 was yanked. No code changes.
+
+## [2.2.0] - 2026-12-22
 
 ### Added
 
@@ -18,7 +48,7 @@ semantic versioning.
   unchanged and deterministic.
 - JSONL export of canonical events (`export_jsonl`).
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-12-22 (first published as part of 2.2.0)
 
 The "Trust" release: forensic output quality and run reproducibility. The
 extraction stays deterministic; what changes is that every record now says

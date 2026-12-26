@@ -91,6 +91,8 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | `--with-filescan` | Enable open files scanning (generates many records) |
 | `--with-handles` | Enable handle scanning (generates many records) |
 | `--with-envars` | Enable environment variables extraction |
+| `--yara-rules PATH` | Run YARA scanning with a rules file; hits become events anchored to the owning process |
+| `--yara-forge` | Run YARA scanning with the cached/fetched Yara-Forge ruleset (opt-in download, provenance in manifest) |
 
 > `--with-dlllist`, `--with-filescan`, `--with-handles`, and `--with-envars`
 > are Windows-only options and are ignored for Linux/macOS images.
@@ -100,7 +102,7 @@ autotimeliner -f IMAGEFILE [-t TIMEFRAME] [-o OUTPUT] [options]
 | Flag | Description |
 |---|---|
 | `--use-mactime` | Legacy mode: write body files and call `mactime` (requires SleuthKit) |
-| `--offline` | Never download symbol packs; fail with instructions if missing |
+| `--offline` | Never download symbol packs or YARA rules; fail with instructions if missing |
 | `--symbols-dir DIR` | Directory holding Volatility3 symbol packs |
 | `--hash` | Record the image SHA-256 in the run manifest (reads the whole image) |
 | `--no-dedup` | Keep duplicate events from multiple plugins instead of merging them with all sources listed |
@@ -320,3 +322,13 @@ Timestamps before 1980 or more than a day in the future are flagged
 `implausible-early` / `implausible-future` in the `Flags` column and
 counted in the run manifest. They are kept, not dropped: zeroed
 structures and timestomping are evidence, and the analyst decides.
+
+---
+
+## Subcommands
+
+| Command | Description |
+|---|---|
+| `autotimeliner hunt IMAGE` | Focused hunting (YARA, malfind, netscan): scored findings JSONL plus manifest. Flags: `--yara-rules PATH`, `--yara-forge`, `--offline`, `--min-score N`, `--dump-suspicious DIR`, `--dump-threshold N`. See [hunt.md](hunt.md) |
+| `autotimeliner analyze TIMELINE.csv` | Deterministic scoring, context pack, optional local-first AI summary/query. See [ai.md](ai.md) |
+| `autotimeliner mcp TIMELINE.csv` | Read-only MCP server over a timeline CSV. See [ai.md](ai.md) |

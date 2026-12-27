@@ -1,17 +1,47 @@
+[tool.poetry]
+name = "autotimeliner"
+version = "2.3.0"
+description = "Forensic timelines and malware hunting from memory dumps: canonical events, deterministic scoring, optional cited AI analysis (Volatility3)"
+authors = ["Andrea Fortuna <andrea@andreafortuna.org>"]
+license = "MIT"
+readme = "README.md"
+homepage = "https://github.com/andreafortuna/autotimeliner"
+repository = "https://github.com/andreafortuna/autotimeliner"
+keywords = ["forensics", "volatility", "memory", "timeline", "dfir", "yara", "malware-hunting", "memory-forensics"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Security",
+    "Environment :: Console",
+    "Intended Audience :: Information Technology",
+    "Programming Language :: Python :: 3",
+]
+packages = [{ include = "autotimeliner", from = "src" }]
 
-<?xml version="1.0" encoding="utf-8"?>
-<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"
- "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
-<html>
-  <head>
-    <title>503 Backend.max_conn reached</title>
-  </head>
-  <body>
-    <h1>Error 503 Backend.max_conn reached</h1>
-    <p>Backend.max_conn reached</p>
-    <h3>Error 54113</h3>
-    <p>Details: cache-bur-kbur8200086-BUR 1798379568 3994220828</p>
-    <hr>
-    <p>Varnish cache server</p>
-  </body>
-</html>
+[tool.poetry.dependencies]
+python = "^3.10"
+volatility3 = ">=2.5"
+# Required by the windows.mftscan plugin; without it that phase is skipped.
+yara-python = ">=4.0"
+jsonschema = ">=4.0"
+
+[tool.poetry.extras]
+# The AI layer is stdlib-only by design; the extra exists so installs
+# can declare intent (pip install autotimeliner[ai]) without new deps.
+ai = []
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^9.0.3"
+pytest-cov = "^5.0"
+
+[tool.poetry.scripts]
+autotimeliner = "autotimeliner.cli:main"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"

@@ -1,6 +1,6 @@
 # AutoTimeliner
 
-> **Automagically extract forensic timeline from volatile memory dumps.**
+> **Forensic timelines and malware hunting from memory dumps: canonical events, deterministic scoring, optional cited AI analysis (Volatility3).**
 
 [![PyPI](https://img.shields.io/pypi/v/autotimeliner)](https://pypi.org/project/autotimeliner/)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
@@ -24,6 +24,7 @@ test image, sped up 8x. Details and counts in
 | Windows | `netscan` | Network connections with creation timestamps |
 | Windows | `malfind`, `svcscan` | Injection and suspicious regions; services and persistence |
 | Windows (opt-in) | `dlllist`, `filescan`, `handles`, `envars` | Loaded DLLs; open files; handles; environment variables |
+| All (opt-in) | `yarascan` | YARA rule hits anchored to the owning process (`--yara-rules` / `--yara-forge`) |
 | Linux | `linux.pslist`, `linux.bash`, `linux.lsof` | Processes; shell history; open files |
 | macOS | `mac.pslist`, `mac.bash`, `mac.lsof` | Processes; shell history; open files |
 

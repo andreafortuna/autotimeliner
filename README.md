@@ -272,7 +272,7 @@ poetry run pytest
 
 ---
 
-## Hunting (Malhunt, folded in)
+## Hunting (from [Malhunt](https://github.com/andreafortuna/malhunt), folded in)
 
 YARA hits, malfind regions and network signals as scored, cited
 events: `--yara-rules PATH` or opt-in `--yara-forge` in a timeline

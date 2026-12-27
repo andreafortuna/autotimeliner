@@ -1,9 +1,13 @@
 # Hunting: YARA, injection and network signals
 
-Malhunt's workflow, folded into AutoTimeliner (v2.3 "Hunt"). Findings
-are canonical events with `event_id`, deterministic scores and printed
-reasons. A YARA hit is evidence, not a verdict: the tool surfaces
-cited signals, the analyst decides.
+This is [Malhunt](https://github.com/andreafortuna/malhunt)'s workflow,
+folded into AutoTimeliner in v2.3 "Hunt". Malhunt was a standalone
+malware-hunting tool (YARA scanning, injection detection, network
+analysis, suspicious-process artifact collection); it is now in
+maintenance mode, and its README explains the merge and the migration
+path. Findings here are canonical events with `event_id`,
+deterministic scores and printed reasons. A YARA hit is evidence, not
+a verdict: the tool surfaces cited signals, the analyst decides.
 
 ## In a timeline run
 
@@ -79,3 +83,14 @@ credentials, keys and personal data. Store and share it accordingly.
   context records.
 - No online IP reputation, by design: nothing touches the network
   implicitly on evidence.
+
+## Origin: Malhunt
+
+The hunting features come from
+[Malhunt](https://github.com/andreafortuna/malhunt), the author's
+earlier standalone tool. What moved: YARA scanning with Yara-Forge
+rules, malfind and network signals, suspicious-process dumps and
+handles, the optional ClamAV pass. What deliberately did not: the
+duplicate Volatility wrapper, online IP reputation, and any automatic
+verdict. The Malhunt repository stays available for reference, with a
+migration table in its README.

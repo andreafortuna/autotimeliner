@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/logo.png" alt="AutoTimeliner logo" width="160"></p>
+
 # AutoTimeliner
 
 > **Forensic timelines and malware hunting from memory dumps: canonical events, deterministic scoring, optional cited AI analysis (Volatility3).**

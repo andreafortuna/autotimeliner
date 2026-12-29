@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoTimeliner: forensic timelines and malware hunting from memory dumps</title>
+<meta name="description" content="Canonical events, deterministic scoring, optional cited AI analysis. Volatility3 timeline extraction and YARA hunting from volatile memory.">
+<link rel="icon" href="assets/logo.png">
+<style>
+:root{--bg:#0b1220;--card:#111a2e;--text:#e6edf7;--muted:#9fb0c7;--amber:#f5a623;--teal:#2dd4bf;--line:#22304d}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+.wrap{max-width:880px;margin:0 auto;padding:48px 20px 64px}
+header{text-align:center}header img{width:150px;height:150px;border-radius:28px}
+h1{font-size:2.4rem;margin:18px 0 6px}.tag{color:var(--muted);font-size:1.1rem;margin:0 auto;max-width:640px}
+.badges{margin:20px 0}.badges img{height:22px;margin:0 3px}
+.install{background:#0e1626;border:1px solid var(--line);border-radius:12px;padding:16px 20px;font-family:ui-monospace,Menlo,monospace;font-size:1rem;text-align:center;margin:26px auto;max-width:520px}
+.install span{color:var(--amber)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:34px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.card h2{font-size:1.05rem;margin:0 0 8px;color:var(--teal)}.card p{color:var(--muted);margin:0;font-size:.95rem}
+code{font-family:ui-monospace,Menlo,monospace;background:#0e1626;padding:2px 6px;border-radius:6px;font-size:.9em}
+pre{background:#0e1626;border:1px solid var(--line);border-radius:12px;padding:16px 20px;overflow-x:auto;font-size:.92rem}
+.demo{width:100%;border-radius:14px;border:1px solid var(--line);margin:10px 0}
+h2.sec{margin-top:40px;font-size:1.3rem}
+a{color:var(--amber);text-decoration:none}a:hover{text-decoration:underline}
+.links{text-align:center;margin:34px 0 0}.links a{display:inline-block;margin:6px;padding:10px 18px;border:1px solid var(--line);border-radius:999px;background:var(--card)}
+footer{color:var(--muted);text-align:center;font-size:.9rem;margin-top:48px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<img src="assets/logo.png" alt="AutoTimeliner logo: magnifying glass over a timeline with one highlighted event">
+<h1>AutoTimeliner</h1>
+<p class="tag">Forensic timelines and malware hunting from memory dumps.
+Canonical events, deterministic scoring, optional cited AI analysis.</p>
+<div class="badges">
+<a href="https://pypi.org/project/autotimeliner/"><img src="https://img.shields.io/pypi/v/autotimeliner" alt="PyPI version"></a>
+<img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
+<a href="https://github.com/andreafortuna/autotimeliner/blob/master/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT license"></a>
+</div>
+<div class="install"><span>$</span> pip install autotimeliner</div>
+</header>
+
+<img class="demo" src="https://raw.githubusercontent.com/andreafortuna/autotimeliner/master/docs/assets/autotimeliner-demo.gif" alt="AutoTimeliner demo run on a public Windows XP image">
+
+<div class="grid">
+<div class="card"><h2>Trust the timeline</h2><p>Every record states what its timestamp means and how it was obtained: native, inferred or none. No epoch-1970 noise, duplicates merged with sources listed, a run manifest for every extraction.</p></div>
+<div class="card"><h2>Hunt, with citations</h2><p>YARA hits, injection and network signals as canonical events with deterministic scores and printed reasons. A hit is evidence, not a verdict. From <a href="https://github.com/andreafortuna/malhunt">Malhunt</a>, folded in.</p></div>
+<div class="card"><h2>AI reads, never builds</h2><p>Optional, local-first analysis on the finished timeline: hashed context pack, summaries where every claim cites a validated <code>event_id</code>, natural-language queries compiled to deterministic filters.</p></div>
+</div>
+
+<h2 class="sec">Three commands</h2>
+<pre>autotimeliner memory.raw -o timeline.csv        # canonical timeline + manifest
+autotimeliner hunt memory.raw --yara-forge      # scored hunting findings
+autotimeliner analyze timeline.csv --top 20     # deterministic triage first</pre>
+
+<h2 class="sec">Documentation</h2>
+<p>
+<a href="https://github.com/andreafortuna/autotimeliner/blob/master/docs/usage.md">Usage guide</a> ·
+<a href="https://github.com/andreafortuna/autotimeliner/blob/master/docs/timestamp-semantics.md">Timestamp semantics</a> ·
+<a href="https://github.com/andreafortuna/autotimeliner/blob/master/docs/hunt.md">Hunting</a> ·
+<a href="https://github.com/andreafortuna/autotimeliner/blob/master/docs/ai.md">Optional AI analysis</a> ·
+<a href="https://github.com/andreafortuna/autotimeliner/blob/master/docs/sample-run.md">Documented sample run</a> ·
+<a href="https://github.com/andreafortuna/autotimeliner/blob/master/CHANGELOG.md">Changelog</a>
+</p>
+<p>Reading: <a href="https://andreafortuna.org/2026/12/21/autotimeliner-2-1-trust/">AutoTimeliner 2.1 is about trusting the timeline, not building it faster</a></p>
+
+<div class="links">
+<a href="https://github.com/andreafortuna/autotimeliner">GitHub</a>
+<a href="https://pypi.org/project/autotimeliner/">PyPI</a>
+<a href="https://andreafortuna.org">andreafortuna.org</a>
+</div>
+
+<footer>MIT licensed. Built on <a href="https://github.com/volatilityfoundation/volatility3">Volatility3</a> by Andrea Fortuna.</footer>
+</div>
+</body>
+</html>
